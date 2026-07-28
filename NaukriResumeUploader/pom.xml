@@ -9,9 +9,9 @@
         <relativePath/>
     </parent>
     <groupId>com.naukri</groupId>
-    <artifactId>resume-updater</artifactId>
+    <artifactId>NaukriResumeUploader</artifactId>
     <version>0.0.1-SNAPSHOT</version>
-    <name>resume-updater</name>
+    <name>NaukriResumeUploader</name>
     <description>Naukri Resume Auto-Updater</description>
     <properties>
         <java.version>17</java.version>

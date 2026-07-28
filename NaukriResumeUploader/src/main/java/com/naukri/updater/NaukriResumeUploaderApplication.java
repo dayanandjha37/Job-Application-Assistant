@@ -12,10 +12,10 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 
 @SpringBootApplication
 @EnableScheduling
-public class ResumeUpdaterApplication {
+public class NaukriResumeUploaderApplication {
 
     public static void main(String[] args) {
-        SpringApplication.run(ResumeUpdaterApplication.class, args);
+        SpringApplication.run(NaukriResumeUploaderApplication.class, args);
     }
 
     /**
