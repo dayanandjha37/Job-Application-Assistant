@@ -22,4 +22,5 @@ public class ResumeData {
     List<String> extractedKeywords;
     List<ExperienceDTO> experienceDTO;
     List<TechnicalSkills> allTechnicalSkillOfUser;
+    KeywordAnalysisResult keywordAnalysisResult;
 }
