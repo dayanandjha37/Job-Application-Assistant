@@ -73,9 +73,30 @@ public class LatexGeneratorService {
                 .replace("$name$", resumeData.getUserDetails().getName())
                 .replace("$email$", resumeData.getUserDetails().getEmail())
                 .replace("$phone$", resumeData.getUserDetails().getPhoneNumber())
-                .replace("$linkedin$", resumeData.getUserDetails().getLinkedin())
-                .replace("$github$", resumeData.getUserDetails().getGithub())
+                .replace("$linkedin$", normalizeUrl(resumeData.getUserDetails().getLinkedin()))
+                .replace("$github$", normalizeUrl(resumeData.getUserDetails().getGithub()))
                 .replace("$location$", resumeData.getUserDetails().getPlaceOfLiving());
+    }
+
+    /**
+     * Normalizes a URL before it is injected into the LaTeX template.
+     * <p>
+     * 1. Trims surrounding whitespace. A trailing space in a stored value
+     * (e.g. "https://.../dayanandjha37 ") would otherwise be URL-encoded
+     * by hyperref as "%20" and land on a 404.
+     * 2. Ensures an http(s) scheme is present. Without it (e.g. a bare
+     * "github.com/...") hyperref cannot create a clickable external link,
+     * so the link does nothing when clicked.
+     */
+    private String normalizeUrl(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "";
+        }
+        String url = raw.trim();
+        if (!url.startsWith("http://") && !url.startsWith("https://")) {
+            url = "https://" + url;
+        }
+        return url;
     }
 
     private String replaceExperience(String latex,

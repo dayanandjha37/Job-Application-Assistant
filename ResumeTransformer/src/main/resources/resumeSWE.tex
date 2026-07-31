@@ -1,4 +1,10 @@
 \documentclass[letterpaper,11pt]{article}
+% Emit a classic PDF (xref table + trailer, no object streams) so that
+% resume-checker backends with older PDF parsers can read the file. TeX Live's
+% pdfTeX defaults to object-stream compression, which PHP parsers (FPDI/TCPDF)
+% frequently reject with a 500. \pdfobjcompresslevel=0 disables object streams.
+\pdfminorversion=5
+\pdfobjcompresslevel=0
 \usepackage[T1]{fontenc}
 \usepackage{fontawesome5}
 \usepackage{latexsym}
@@ -69,14 +75,14 @@
 
 % ---------- heading ----------
 \begin{center}
-    \textbf{\Huge \scshape $name$ } \\ \vspace{3pt}
-    \small
-    $location$ \hspace{-1pt} | \hspace{-1pt}
-    Phone: $phone$ \hspace{-1pt} | \hspace{-1pt}
-    Email: \href{mailto:$email$}{$email$} \hspace{-1pt} | \hspace{-1pt}
-    LinkedIn: \href{ $linkedin$ }{$linkedin$} \hspace{-1pt} | \hspace{-1pt}
-    GitHub: \href{ $github$ }{$github$}
-\end{center}
+      \textbf{\Huge \scshape $name$ } \\[2pt]
+      \small
+      $location$ \enspace\textbar\enspace
+      Phone: $phone$ \enspace\textbar\enspace
+      Email: \href{mailto:$email$}{$email$} \enspace\textbar\enspace
+      LinkedIn: \href{$linkedin$}{$linkedin$} \enspace\textbar\enspace
+      GitHub: \href{$github$}{$github$}
+  \end{center}
 
 % ---------- education ----------
 $education$

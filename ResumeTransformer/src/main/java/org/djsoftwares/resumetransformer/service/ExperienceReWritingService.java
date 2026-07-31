@@ -24,12 +24,6 @@ public class ExperienceReWritingService {
         List<ExperienceDTO> experienceDTOs = new ArrayList<>();
         for (Experience experience : experiences) {
 
-//            String skillMatchingTruthForThisExperience = ollamaChatClient.prompt()
-//                    .system(Constants.REWRITE_EXPERIENCE)
-//                    .user(experience.getGoldenSourceOfTruth())
-//                    .call()
-//                    .content();
-
             String skillMatchingTruthForThisExperience = ollamaChatClient.prompt().system(Constants.REWRITE_EXPERIENCE).user(u -> u.text("""
                     Target Job Keywords:
                     {keywords}

@@ -5,6 +5,8 @@ import org.djsoftwares.resumetransformer.entity.Experience;
 import org.djsoftwares.resumetransformer.service.ExperienceService;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
+
 @RestController
 @RequestMapping("/api/experiences")
 public class ExperienceController {
@@ -15,9 +17,9 @@ public class ExperienceController {
         this.experienceService = experienceService;
     }
 
-    @PostMapping
-    public Experience createExperience(@RequestBody ExperienceDTO experienceDTO) {
-        return experienceService.saveExperience(experienceDTO);
+    @PostMapping("/create")
+    public List<Experience> createExperience(@RequestBody List<ExperienceDTO> experienceDTOs) {
+        return experienceService.saveExperience(experienceDTOs);
     }
 
 //    @GetMapping

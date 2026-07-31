@@ -8,6 +8,7 @@ import org.djsoftwares.resumetransformer.repository.ExperienceRepository;
 import org.djsoftwares.resumetransformer.repository.UserDetailsRepository;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.List;
 
 @Service
@@ -21,16 +22,20 @@ public class ExperienceService {
         this.userDetailsRepository = userDetailsRepository;
     }
 
-    public Experience saveExperience(ExperienceDTO experience) {
-        UserDetails userDetails = userDetailsRepository.getUserDetailsByPhoneNumber(experience.getPhoneNumber());
-        Experience experienceEntity = Experience.builder().company(experience.getCompany())
-                .placeOfCompany(experience.getPlaceOfCompany())
-                .position(experience.getPosition())
-                .startingMonthYear(experience.getStartingMonthYear())
-                .endingMonthYear(experience.getEndingMonthYear())
-                .userDetails(userDetails)
-                .goldenSourceOfTruth(experience.getGoldenSourceOfTruth()).build();
-        return experienceRepository.save(experienceEntity);
+    public List<Experience> saveExperience(List<ExperienceDTO> experiences) {
+        UserDetails userDetails = userDetailsRepository.getUserDetailsByPhoneNumber(experiences.get(0).getPhoneNumber());
+        List<Experience> experienceList = new ArrayList<>();
+        for (ExperienceDTO experience : experiences) {
+            Experience experienceEntity = Experience.builder().company(experience.getCompany())
+                    .placeOfCompany(experience.getPlaceOfCompany())
+                    .position(experience.getPosition())
+                    .startingMonthYear(experience.getStartingMonthYear())
+                    .endingMonthYear(experience.getEndingMonthYear())
+                    .userDetails(userDetails)
+                    .goldenSourceOfTruth(experience.getGoldenSourceOfTruth()).build();
+            experienceList.add(experienceEntity);
+        }
+        return experienceRepository.saveAll(experienceList);
     }
 
     public List<Experience> getAllExperiencesByUserDetails_PhoneNumber(String phoneNumber) {
