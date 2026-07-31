@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.stream.Collectors;
 
 
@@ -16,11 +17,9 @@ import java.util.stream.Collectors;
 public class LatexGeneratorService {
 
     private ResumeDataAssemblerService resumeDataAssemblerService;
-    private final PdfGeneratorService pdfGeneratorService;
 
-    public LatexGeneratorService(ResumeDataAssemblerService resumeDataAssemblerService, PdfGeneratorService pdfGeneratorService) {
+    public LatexGeneratorService(ResumeDataAssemblerService resumeDataAssemblerService) {
         this.resumeDataAssemblerService = resumeDataAssemblerService;
-        this.pdfGeneratorService = pdfGeneratorService;
     }
 
     public String generateResumeByUserPhoneNumberAndJobDescription(String phoneNumber, String jobDescription) {
@@ -75,7 +74,8 @@ public class LatexGeneratorService {
                 .replace("$email$", resumeData.getUserDetails().getEmail())
                 .replace("$phone$", resumeData.getUserDetails().getPhoneNumber())
                 .replace("$linkedin$", resumeData.getUserDetails().getLinkedin())
-                .replace("$github$", resumeData.getUserDetails().getGithub());
+                .replace("$github$", resumeData.getUserDetails().getGithub())
+                .replace("$location$", resumeData.getUserDetails().getPlaceOfLiving());
     }
 
     private String replaceExperience(String latex,
@@ -90,7 +90,6 @@ public class LatexGeneratorService {
                     {%s}{%s}
                     {%s}{%s}
                     
-                    \\resumeItemListStart
                     """
                     .formatted(
                             latexEscape(exp.getCompany()),
@@ -99,19 +98,28 @@ public class LatexGeneratorService {
                             latexEscape(exp.getPlaceOfCompany())
                     ));
 
-//            for (String point : exp.getSkillMatchingTruth()) {
-            builder.append("\\resumeItem{")
-                    .append(latexEscape(exp.getSkillMatchingTruth()))
-                    .append("}\n");
-//            }
-
-            builder.append("""
-                    \\resumeItemListEnd
-                    
-                    """);
+            List<String> bullets = splitBullets(exp.getSkillMatchingTruth());
+            if (!bullets.isEmpty()) {
+                builder.append("\\resumeItemListStart\n");
+                for (String point : bullets) {
+                    builder.append("\\resumeItem{")
+                            .append(latexEscape(point))
+                            .append("}\n");
+                }
+                builder.append("\\resumeItemListEnd\n\n");
+            }
         }
 
-        return latex.replace("$experience$", builder.toString());
+        if (builder.isEmpty()) {
+            return latex.replace("$experience$", "");
+        }
+
+        String section = "\\section{Experience}\n"
+                + "\\resumeSubHeadingListStart\n"
+                + builder
+                + "\\resumeSubHeadingListEnd\n";
+
+        return latex.replace("$experience$", section);
     }
 
     private String replaceTechnicalSkills(String latex,
@@ -122,7 +130,18 @@ public class LatexGeneratorService {
                 .map(TechnicalSkills::getSkillName)
                 .collect(Collectors.joining(", "));
 
-        return latex.replace("$skills$", latexEscape(skills));
+        if (skills.isBlank()) {
+            return latex.replace("$skills$", "");
+        }
+
+        String section = "\\section{Technical Skills}\n"
+                + "    \\begin{itemize}[leftmargin=0.15in, label={}]\n"
+                + "\t\\small{\\item{\n"
+                + "\t\t" + latexEscape(skills) + "\n"
+                + "\t}}\n"
+                + "    \\end{itemize}\n";
+
+        return latex.replace("$skills$", section);
     }
 
 
@@ -144,7 +163,33 @@ public class LatexGeneratorService {
             ));
         }
 
-        return latex.replace("$education$", builder.toString());
+        if (builder.isEmpty()) {
+            return latex.replace("$education$", "");
+        }
+
+        String section = "\\section{Education}\n"
+                + "    \\resumeSubHeadingListStart\n"
+                + builder
+                + "    \\resumeSubHeadingListEnd\n";
+
+        return latex.replace("$education$", section);
+    }
+
+    /**
+     * Splits the LLM's multi-line experience output into individual bullet
+     * points. Strips leading bullet markers (-, *, •) and "1." style numbering
+     * the model may emit, and drops empty lines.
+     */
+    private List<String> splitBullets(String skillMatchingTruth) {
+        if (skillMatchingTruth == null || skillMatchingTruth.isBlank()) {
+            return List.of();
+        }
+        return java.util.Arrays.stream(skillMatchingTruth.split("\\r?\\n"))
+                .map(String::trim)
+                .map(line -> line.replaceAll("^[\\-\\*•\\u2022]\\s*", ""))
+                .map(line -> line.replaceAll("^\\d+[\\.\\)]\\s*", ""))
+                .filter(line -> !line.isEmpty())
+                .toList();
     }
 
     private String latexEscape(String text) {

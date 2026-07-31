@@ -48,7 +48,7 @@ public class PdfGeneratorService {
                 throw new RuntimeException("LaTeX compilation failed.\n\n" + output.toString(StandardCharsets.UTF_8));
             }
 
-            Path pdf = tempDir.resolve("main.pdf");
+            Path pdf = tempDir.resolve("resumeSWE.pdf");
 
             if (!Files.exists(pdf)) {
                 throw new RuntimeException("PDF was not generated.");

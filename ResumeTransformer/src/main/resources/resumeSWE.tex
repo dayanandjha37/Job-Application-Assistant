@@ -16,7 +16,7 @@
 \usepackage[default]{lato}
 
 \pagestyle{fancy}
-\fancyhf{} 
+\fancyhf{}
 \fancyfoot{}
 \renewcommand{\headrulewidth}{0pt}
 \renewcommand{\footrulewidth}{0pt}
@@ -38,11 +38,53 @@
 
 \pdfgentounicode=1
 
+% ---------- custom commands (inlined from src/custom-commands.tex) ----------
+\newcommand{\resumeItem}[1]{
+  \item\small{
+    {#1 \vspace{-2pt}}
+  }
+}
+\newcommand{\resumeSubheading}[4]{
+  \vspace{-2pt}\item
+    \begin{tabular*}{0.97\textwidth}[t]{l@{\extracolsep{\fill}}r}
+      \textbf{#1} & #2 \\
+      \textit{\small#3} & \textit{\small #4} \\
+    \end{tabular*}\vspace{-7pt}
+}
+\newcommand{\resumeProjectHeading}[2]{
+    \item
+    \begin{tabular*}{0.97\textwidth}{l@{\extracolsep{\fill}}r}
+      \small#1 & #2 \\
+    \end{tabular*}\vspace{-7pt}
+}
+\newcommand{\resumeSubHeadingListStart}{\begin{itemize}[leftmargin=0.15in, label={}]}
+\newcommand{\resumeSubHeadingListEnd}{\end{itemize}}
+\newcommand{\resumeItemListStart}{\begin{itemize}}
+\newcommand{\resumeItemListEnd}{\end{itemize}\vspace{-5pt}}
+\definecolor{Black}{RGB}{0, 0, 0}
+\newcommand{\seticon}[1]{\textcolor{Black}{\csname #1\endcsname}}
+% ---------------------------------------------------------------------------
+
 \begin{document}
-\include{src/custom-commands}
-\input{src/heading}
-\input{src/education}
-\input{src/experience}
-\input{src/projects}
-\input{src/skills}
+
+% ---------- heading ----------
+\begin{center}
+    \textbf{\Huge \scshape $name$ } \\ \vspace{3pt}
+    \small
+    $location$ \hspace{-1pt} | \hspace{-1pt}
+    Phone: $phone$ \hspace{-1pt} | \hspace{-1pt}
+    Email: \href{mailto:$email$}{$email$} \hspace{-1pt} | \hspace{-1pt}
+    LinkedIn: \href{ $linkedin$ }{$linkedin$} \hspace{-1pt} | \hspace{-1pt}
+    GitHub: \href{ $github$ }{$github$}
+\end{center}
+
+% ---------- education ----------
+$education$
+
+% ---------- experience ----------
+$experience$
+
+% ---------- technical skills ----------
+$skills$
+
 \end{document}
