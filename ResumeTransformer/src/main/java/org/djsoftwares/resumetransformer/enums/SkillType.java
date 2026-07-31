@@ -3,7 +3,14 @@ package org.djsoftwares.resumetransformer.enums;
 public enum SkillType {
     Language,
     Backend,
-    Data_Messaging,
-    Cloud_devops,
+    Database,
+    Cloud_DevOps,
     Architecture,
+    Dependency_Management,
+    Version_Control,
+    Testing,
+    Fundamentals,
+    AI_Fundamentals
+
+
 }

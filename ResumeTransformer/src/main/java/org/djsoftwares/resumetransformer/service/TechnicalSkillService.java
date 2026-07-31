@@ -7,6 +7,7 @@ import org.djsoftwares.resumetransformer.repository.TechnicalSkillsRepository;
 import org.djsoftwares.resumetransformer.repository.UserDetailsRepository;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.List;
 
 @Service
@@ -21,18 +22,22 @@ public class TechnicalSkillService {
         this.userDetailsRepository = userDetailsRepository;
     }
 
-    public TechnicalSkills saveTechnicalSkill(TechnicalSkillDTO dto) {
+    public List<TechnicalSkills> saveTechnicalSkills(List<TechnicalSkillDTO> dtos) {
 
         UserDetails userDetails =
-                userDetailsRepository.getUserDetailsByPhoneNumber(dto.getPhoneNumber());
+                userDetailsRepository.getUserDetailsByPhoneNumber(dtos.get(0).getPhoneNumber());
+        List<TechnicalSkills> technicalSkills = new ArrayList<>();
+        for (TechnicalSkillDTO dto : dtos) {
+            TechnicalSkills technicalSkill = TechnicalSkills.builder()
+                    .skillName(dto.getSkillName())
+                    .skillType(dto.getCategory())
+                    .userDetails(userDetails)
+                    .build();
+            technicalSkills.add(technicalSkill);
+        }
 
-        TechnicalSkills technicalSkill = TechnicalSkills.builder()
-                .skillName(dto.getSkillName())
-                .skillType(dto.getCategory())
-                .userDetails(userDetails)
-                .build();
 
-        return technicalSkillsRepository.save(technicalSkill);
+        return technicalSkillsRepository.saveAll(technicalSkills);
     }
 
 

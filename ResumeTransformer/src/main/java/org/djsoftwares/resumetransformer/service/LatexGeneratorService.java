@@ -4,12 +4,16 @@ import org.djsoftwares.resumetransformer.DTO.ExperienceDTO;
 import org.djsoftwares.resumetransformer.DTO.ResumeData;
 import org.djsoftwares.resumetransformer.entity.Education;
 import org.djsoftwares.resumetransformer.entity.TechnicalSkills;
+import org.djsoftwares.resumetransformer.enums.SkillType;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 
@@ -146,19 +150,40 @@ public class LatexGeneratorService {
     private String replaceTechnicalSkills(String latex,
                                           ResumeData resumeData) {
 
-        String skills = resumeData.getAllTechnicalSkillOfUser()
-                .stream()
-                .map(TechnicalSkills::getSkillName)
-                .collect(Collectors.joining(", "));
-
-        if (skills.isBlank()) {
+        List<TechnicalSkills> allSkills = resumeData.getAllTechnicalSkillOfUser();
+        if (allSkills == null || allSkills.isEmpty()) {
             return latex.replace("$skills$", "");
         }
+
+        // Group skills by their skillType, preserving encounter order.
+        Map<SkillType, List<String>> skillsByType = new LinkedHashMap<>();
+        for (TechnicalSkills skill : allSkills) {
+            if (skill.getSkillType() == null || skill.getSkillName() == null
+                    || skill.getSkillName().isBlank()) {
+                continue;
+            }
+            skillsByType
+                    .computeIfAbsent(skill.getSkillType(), k -> new ArrayList<>())
+                    .add(skill.getSkillName());
+        }
+
+        if (skillsByType.isEmpty()) {
+            return latex.replace("$skills$", "");
+        }
+
+        // Build one line per skillType: e.g. "Languages: Java, JavaScript, SQL".
+        String skillsLines = skillsByType.entrySet().stream()
+                .map(e -> {
+                    String label = latexEscape(e.getKey().name().replace('_', ' '));
+                    String values = latexEscape(String.join(", ", e.getValue()));
+                    return "\t\t\\textbf{" + label + ":} " + values;
+                })
+                .collect(Collectors.joining(" \\\\\n"));
 
         String section = "\\section{Technical Skills}\n"
                 + "    \\begin{itemize}[leftmargin=0.15in, label={}]\n"
                 + "\t\\small{\\item{\n"
-                + "\t\t" + latexEscape(skills) + "\n"
+                + skillsLines + "\n"
                 + "\t}}\n"
                 + "    \\end{itemize}\n";
 
