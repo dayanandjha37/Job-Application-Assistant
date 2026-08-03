@@ -16,16 +16,14 @@ import java.util.List;
 public class ResumeDataAssemblerService {
 
     private final UserDetailsService userDetailsService;
-    private final KeywordExtractorService keywordExtractorService;
     private final EducationService educationService;
     private final ExperienceService experienceService;
     private final TechnicalSkillService technicalSkillService;
     private final ExperienceReWritingService experienceReWritingService;
     private final KeywordGapAnalysisService keywordGapAnalysisService;
 
-    public ResumeDataAssemblerService(UserDetailsService userDetailsService, KeywordExtractorService keywordExtractorService, EducationService educationService, ExperienceService experienceService, TechnicalSkillService technicalSkillService, ExperienceReWritingService experienceReWritingService, KeywordGapAnalysisService keywordGapAnalysisService) {
+    public ResumeDataAssemblerService(UserDetailsService userDetailsService, EducationService educationService, ExperienceService experienceService, TechnicalSkillService technicalSkillService, ExperienceReWritingService experienceReWritingService, KeywordGapAnalysisService keywordGapAnalysisService) {
         this.userDetailsService = userDetailsService;
-        this.keywordExtractorService = keywordExtractorService;
         this.educationService = educationService;
         this.experienceService = experienceService;
         this.technicalSkillService = technicalSkillService;
