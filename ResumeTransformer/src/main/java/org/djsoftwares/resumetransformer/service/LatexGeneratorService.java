@@ -3,6 +3,7 @@ package org.djsoftwares.resumetransformer.service;
 import org.djsoftwares.resumetransformer.DTO.ExperienceDTO;
 import org.djsoftwares.resumetransformer.DTO.ResumeData;
 import org.djsoftwares.resumetransformer.entity.Education;
+import org.djsoftwares.resumetransformer.entity.Project;
 import org.djsoftwares.resumetransformer.entity.TechnicalSkills;
 import org.djsoftwares.resumetransformer.enums.SkillType;
 import org.springframework.core.io.ClassPathResource;
@@ -45,6 +46,7 @@ public class LatexGeneratorService {
         latex = replaceUserDetails(latex, resumeData);
         latex = replaceEducation(latex, resumeData);
         latex = replaceExperience(latex, resumeData);
+        latex = replaceProjects(latex, resumeData);
         latex = replaceTechnicalSkills(latex, resumeData);
 
 //        Path output = Path.of("output", "resumeNew.tex");
@@ -252,6 +254,46 @@ public class LatexGeneratorService {
                 .replace("}", "\\}")
                 .replace("~", "\\textasciitilde{}")
                 .replace("^", "\\textasciicircum{}");
+    }
+
+    private String replaceProjects(String latex, ResumeData resumeData) {
+        StringBuilder builder = new StringBuilder();
+
+        if (resumeData.getProjects() == null || resumeData.getProjects().isEmpty()) {
+            return latex.replace("$projects$", "");
+        }
+
+        for (Project project : resumeData.getProjects()) {
+
+            builder.append("""
+                    \\resumeProjectHeading
+                    {\\textbf{%s} $|$ \\emph{%s}}{}
+                    \\resumeItemListStart
+                    """.formatted(
+                    latexEscape(project.getProjectName()),
+                    latexEscape(project.getTechnologies())
+            ));
+
+            if (project.getHighlights() != null) {
+                builder.append("""
+                        \\resumeItem{%s}
+                        """.formatted(
+                        latexEscape(project.getHighlights())
+                ));
+            }
+
+            builder.append("""
+                    \\resumeItemListEnd
+                    
+                    """);
+        }
+
+        String section = "\\section{Projects}\n"
+                + "\\resumeSubHeadingListStart\n\n"
+                + builder
+                + "\\resumeSubHeadingListEnd\n";
+
+        return latex.replace("$projects$", section);
     }
 
 

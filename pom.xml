@@ -9,7 +9,7 @@
         <relativePath/>
     </parent>
     <groupId>com.claudePlayground</groupId>
-    <artifactId>claudePlayground</artifactId>
+    <artifactId>Job-application-assistant</artifactId>
     <version>0.0.1-SNAPSHOT</version>
     <name>claudePlayground</name>
     <description>Naukri Resume Auto-Updater</description>

@@ -4,10 +4,7 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-import org.djsoftwares.resumetransformer.entity.Education;
-import org.djsoftwares.resumetransformer.entity.Experience;
-import org.djsoftwares.resumetransformer.entity.TechnicalSkills;
-import org.djsoftwares.resumetransformer.entity.UserDetails;
+import org.djsoftwares.resumetransformer.entity.*;
 
 import java.util.List;
 
@@ -23,4 +20,5 @@ public class ResumeData {
     List<ExperienceDTO> experienceDTO;
     List<TechnicalSkills> allTechnicalSkillOfUser;
     KeywordAnalysisResult keywordAnalysisResult;
+    List<Project> projects;
 }
