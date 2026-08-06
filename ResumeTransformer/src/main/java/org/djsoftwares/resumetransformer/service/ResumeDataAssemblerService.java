@@ -3,10 +3,7 @@ package org.djsoftwares.resumetransformer.service;
 import org.djsoftwares.resumetransformer.DTO.ExperienceDTO;
 import org.djsoftwares.resumetransformer.DTO.KeywordAnalysisResult;
 import org.djsoftwares.resumetransformer.DTO.ResumeData;
-import org.djsoftwares.resumetransformer.entity.Education;
-import org.djsoftwares.resumetransformer.entity.Experience;
-import org.djsoftwares.resumetransformer.entity.TechnicalSkills;
-import org.djsoftwares.resumetransformer.entity.UserDetails;
+import org.djsoftwares.resumetransformer.entity.*;
 import org.jspecify.annotations.NonNull;
 import org.springframework.stereotype.Service;
 
@@ -21,14 +18,16 @@ public class ResumeDataAssemblerService {
     private final TechnicalSkillService technicalSkillService;
     private final ExperienceReWritingService experienceReWritingService;
     private final KeywordGapAnalysisService keywordGapAnalysisService;
+    private final ProjectService projectService;
 
-    public ResumeDataAssemblerService(UserDetailsService userDetailsService, EducationService educationService, ExperienceService experienceService, TechnicalSkillService technicalSkillService, ExperienceReWritingService experienceReWritingService, KeywordGapAnalysisService keywordGapAnalysisService) {
+    public ResumeDataAssemblerService(UserDetailsService userDetailsService, EducationService educationService, ExperienceService experienceService, TechnicalSkillService technicalSkillService, ExperienceReWritingService experienceReWritingService, KeywordGapAnalysisService keywordGapAnalysisService, ProjectService projectService) {
         this.userDetailsService = userDetailsService;
         this.educationService = educationService;
         this.experienceService = experienceService;
         this.technicalSkillService = technicalSkillService;
         this.experienceReWritingService = experienceReWritingService;
         this.keywordGapAnalysisService = keywordGapAnalysisService;
+        this.projectService = projectService;
     }
 
     public ResumeData assembleResumeData(String phoneNumber, String jobDescription) {
@@ -45,9 +44,10 @@ public class ResumeDataAssemblerService {
 
         List<ExperienceDTO> experienceDTO = experienceReWritingService.rewriteExperience(allExperienceOfTheUser, effectiveKeywords);
         List<TechnicalSkills> allTechnicalSkillOfUser = technicalSkillService.fetchAllTechnicalSkillOfUserByPhoneNumber(phoneNumber);
+        List<Project> projects = projectService.getProjectsByPhoneNumber(phoneNumber);
 
         return ResumeData.builder().educations(educations).experienceDTO(experienceDTO).extractedKeywords(keywordAnalysis.getSupportedKeywords())
-                .userDetails(userDetails).allTechnicalSkillOfUser(allTechnicalSkillOfUser).keywordAnalysisResult(keywordAnalysis).build();
+                .userDetails(userDetails).allTechnicalSkillOfUser(allTechnicalSkillOfUser).keywordAnalysisResult(keywordAnalysis).projects(projects).build();
     }
 
     private static @NonNull List<String> getKeywords(KeywordAnalysisResult keywordAnalysis) {
@@ -55,7 +55,7 @@ public class ResumeDataAssemblerService {
         List<String> neverWorkedKeywords = keywordAnalysis.getNeverWorkedKeywords();
         List<String> knownButMissingKeywords = keywordAnalysis.getKnownButMissingKeywords();
 
-        System.out.println("Known But MissingKeywordskeywords:");
+        System.out.println("Known But Missing Keywords:");
         knownButMissingKeywords.forEach(System.out::println);
 
         System.out.println("Never worked keywords:");

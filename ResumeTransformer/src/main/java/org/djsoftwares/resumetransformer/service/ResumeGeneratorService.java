@@ -1,16 +1,23 @@
 package org.djsoftwares.resumetransformer.service;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 
 @Service
 public class ResumeGeneratorService {
 
-    private static final Path OUTPUT_DIR = Path.of("generated-resumes");
+    /**
+     * Directory where generated resume PDFs are written. Configurable so external
+     * consumers (e.g. the Indeed auto-applier) know exactly where to pick them up.
+     */
+    @Value("${resume.output.dir:generated-resumes}")
+    private String outputDir;
 
     @Autowired
     PdfGeneratorService pdfGeneratorService;
@@ -28,8 +35,9 @@ public class ResumeGeneratorService {
     }
 
     private void savePdf(byte[] pdf) throws IOException {
-        Files.createDirectories(OUTPUT_DIR);
-        Path output = OUTPUT_DIR.resolve("resume-" + System.currentTimeMillis() + ".pdf");
+        Path outputDirectory = Paths.get(outputDir);
+        Files.createDirectories(outputDirectory);
+        Path output = outputDirectory.resolve("resume-" + System.currentTimeMillis() + ".pdf");
         Files.write(output, pdf);
     }
 }

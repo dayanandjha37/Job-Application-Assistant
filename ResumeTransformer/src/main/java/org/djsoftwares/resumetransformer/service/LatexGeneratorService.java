@@ -257,35 +257,38 @@ public class LatexGeneratorService {
     }
 
     private String replaceProjects(String latex, ResumeData resumeData) {
-        StringBuilder builder = new StringBuilder();
 
         if (resumeData.getProjects() == null || resumeData.getProjects().isEmpty()) {
             return latex.replace("$projects$", "");
         }
+
+        StringBuilder builder = new StringBuilder();
 
         for (Project project : resumeData.getProjects()) {
 
             builder.append("""
                     \\resumeProjectHeading
                     {\\textbf{%s} $|$ \\emph{%s}}{}
-                    \\resumeItemListStart
                     """.formatted(
                     latexEscape(project.getProjectName()),
                     latexEscape(project.getTechnologies())
             ));
 
-            if (project.getHighlights() != null) {
-                builder.append("""
-                        \\resumeItem{%s}
-                        """.formatted(
-                        latexEscape(project.getHighlights())
-                ));
-            }
+            // Split project highlights into individual bullet points
+            List<String> bullets = splitBullets(project.getHighlights());
 
-            builder.append("""
-                    \\resumeItemListEnd
-                    
-                    """);
+            if (!bullets.isEmpty()) {
+
+                builder.append("\\resumeItemListStart\n");
+
+                for (String point : bullets) {
+                    builder.append("\\resumeItem{")
+                            .append(latexEscape(point))
+                            .append("}\n");
+                }
+
+                builder.append("\\resumeItemListEnd\n\n");
+            }
         }
 
         String section = "\\section{Projects}\n"
