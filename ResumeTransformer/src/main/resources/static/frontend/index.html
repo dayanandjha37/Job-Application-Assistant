@@ -1,0 +1,1433 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Job Application Assistant</title>
+
+    <!-- Google Font -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap"
+          rel="stylesheet">
+
+    <!-- Font Awesome -->
+    <link rel="stylesheet"
+          href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css">
+
+    <!-- Custom CSS -->
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body>
+
+<div class="container">
+
+    <!-- ================= Sidebar ================= -->
+
+    <aside class="sidebar">
+
+        <div class="logo">
+            <i class="fa-solid fa-briefcase"></i>
+            <span>Job Assistant</span>
+        </div>
+
+        <ul class="menu">
+
+            <li class="active" data-page="dashboard">
+                <i class="fa-solid fa-house"></i>
+                Dashboard
+            </li>
+
+            <li data-page="profile">
+                <i class="fa-solid fa-user"></i>
+                Personal Details
+            </li>
+
+            <li data-page="education">
+                <i class="fa-solid fa-graduation-cap"></i>
+                Education
+            </li>
+
+            <li data-page="experience">
+                <i class="fa-solid fa-briefcase"></i>
+                Experience
+            </li>
+
+            <li data-page="skills">
+                <i class="fa-solid fa-code"></i>
+                Technical Skills
+            </li>
+
+            <li data-page="projects">
+                <i class="fa-solid fa-diagram-project"></i>
+                Projects
+            </li>
+
+            <li data-page="keywords">
+                <i class="fa-solid fa-magnifying-glass"></i>
+                Keyword Analysis
+            </li>
+
+            <li data-page="resume">
+                <i class="fa-solid fa-file-lines"></i>
+                Resume Generator
+            </li>
+
+            <li data-page="settings">
+                <i class="fa-solid fa-gear"></i>
+                Settings
+            </li>
+
+        </ul>
+
+    </aside>
+
+    <!-- ================= Main ================= -->
+
+    <main class="main">
+
+        <!-- ================= Header ================= -->
+
+        <header class="topbar">
+
+            <div>
+
+                <h2>Dashboard</h2>
+
+                <p>
+                    Welcome to Job Application Assistant
+                </p>
+
+            </div>
+
+            <div class="profile">
+
+                <button class="notification">
+                    <i class="fa-solid fa-bell"></i>
+                </button>
+
+                <img src="https://i.pravatar.cc/50" alt="Profile">
+
+            </div>
+
+        </header>
+
+        <!-- ================= Dashboard ================= -->
+
+        <section id="dashboard" class="page active-page">
+
+            <div class="cards">
+
+                <div class="card">
+
+                    <i class="fa-solid fa-file-lines"></i>
+
+                    <h3>Resume Score</h3>
+
+                    <h1>92%</h1>
+
+                </div>
+
+                <div class="card">
+
+                    <i class="fa-solid fa-briefcase"></i>
+
+                    <h3>Applications</h3>
+
+                    <h1>18</h1>
+
+                </div>
+
+                <div class="card">
+
+                    <i class="fa-solid fa-check"></i>
+
+                    <h3>Matched Jobs</h3>
+
+                    <h1>42</h1>
+
+                </div>
+
+                <div class="card">
+
+                    <i class="fa-solid fa-star"></i>
+
+                    <h3>ATS Score</h3>
+
+                    <h1>91%</h1>
+
+                </div>
+
+            </div>
+
+            <!-- Recent Activity -->
+
+            <div class="section">
+
+                <div class="section-header">
+
+                    <h3>Recent Activity</h3>
+
+                </div>
+
+                <table>
+
+                    <thead>
+
+                    <tr>
+
+                        <th>Date</th>
+
+                        <th>Activity</th>
+
+                        <th>Status</th>
+
+                    </tr>
+
+                    </thead>
+
+                    <tbody>
+
+                    <tr>
+
+                        <td>Today</td>
+
+                        <td>Resume Generated</td>
+
+                        <td><span class="success">Completed</span></td>
+
+                    </tr>
+
+                    <tr>
+
+                        <td>Today</td>
+
+                        <td>Keyword Analysis</td>
+
+                        <td><span class="success">Completed</span></td>
+
+                    </tr>
+
+                    <tr>
+
+                        <td>Yesterday</td>
+
+                        <td>Experience Updated</td>
+
+                        <td><span class="success">Completed</span></td>
+
+                    </tr>
+
+                    <tr>
+
+                        <td>Yesterday</td>
+
+                        <td>Technical Skills Added</td>
+
+                        <td><span class="success">Completed</span></td>
+
+                    </tr>
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+            <!-- Quick Actions -->
+
+            <div class="section">
+
+                <div class="section-header">
+
+                    <h3>Quick Actions</h3>
+
+                </div>
+
+                <div class="quick-actions">
+
+                    <button>
+                        <i class="fa-solid fa-user"></i>
+                        Add Personal Details
+                    </button>
+
+                    <button>
+                        <i class="fa-solid fa-plus"></i>
+                        Add Experience
+                    </button>
+
+                    <button>
+                        <i class="fa-solid fa-code"></i>
+                        Add Skills
+                    </button>
+
+                    <button>
+                        <i class="fa-solid fa-diagram-project"></i>
+                        Add Project
+                    </button>
+
+                    <button>
+                        <i class="fa-solid fa-magnifying-glass"></i>
+                        Analyze JD
+                    </button>
+
+                    <button>
+                        <i class="fa-solid fa-file-arrow-down"></i>
+                        Generate Resume
+                    </button>
+
+                </div>
+
+            </div>
+
+        </section>
+
+        <!-- ================= Personal Details ================= -->
+
+        <section id="profile" class="page">
+
+            <div class="section">
+
+                <div class="section-header">
+
+                    <h3>Personal Details</h3>
+
+                    <p>Enter your basic profile information.</p>
+
+                </div>
+
+                <div class="form-container">
+
+                    <div class="form-grid">
+
+                        <div class="form-group">
+
+                            <label>Full Name</label>
+
+                            <input type="text" id="name" placeholder="Enter your full name">
+
+                        </div>
+
+                        <div class="form-group">
+
+                            <label>Email Address</label>
+
+                            <input type="email" id="email" placeholder="Enter email">
+
+                        </div>
+
+                        <div class="form-group">
+
+                            <label>Phone Number</label>
+
+                            <input type="text" id="phoneNumber" placeholder="Enter phone number">
+
+                        </div>
+
+                        <div class="form-group">
+
+                            <label>Location</label>
+
+                            <input type="text" id="placeOfLiving" placeholder="City">
+
+                        </div>
+
+                        <div class="form-group">
+
+                            <label>LinkedIn</label>
+
+                            <input type="text" id="linkedin" placeholder="https://linkedin.com/in/...">
+
+                        </div>
+
+                        <div class="form-group">
+
+                            <label>Github</label>
+
+                            <input type="text" id="github" placeholder="https://github.com/...">
+
+                        </div>
+
+                    </div>
+
+                    <div class="button-row">
+
+                        <button class="primary" onclick="saveUserDetails()">
+
+                            <i class="fa-solid fa-floppy-disk"></i>
+
+                            Save Details
+
+                        </button>
+
+                        <button class="secondary" onclick="clearProfileForm()">
+
+                            <i class="fa-solid fa-rotate-left"></i>
+
+                            Reset
+
+                        </button>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </section>
+
+        <!-- ================= Education ================= -->
+
+        <section id="education" class="page">
+
+            <div class="section">
+
+                <div class="section-header">
+
+                    <h3>Education</h3>
+
+                    <p>Add your educational qualifications.</p>
+
+                </div>
+
+                <div class="form-container">
+
+                    <div class="form-grid">
+
+                        <div class="form-group">
+
+                            <label>Institution Name</label>
+
+                            <input type="text" id="institutionName" placeholder="University / College">
+
+                        </div>
+
+                        <div class="form-group">
+
+                            <label>Course Name</label>
+
+                            <input type="text" id="courseName" placeholder="B.Tech, MCA, MBA...">
+
+                        </div>
+
+                        <div class="form-group">
+
+                            <label>Completion Month & Year</label>
+
+                            <input type="text" id="completedMonthYear" placeholder="May 2024">
+
+                        </div>
+
+                        <div class="form-group">
+
+                            <label>Location</label>
+
+                            <input type="text" id="institutionLocation" placeholder="Delhi">
+
+                        </div>
+
+                    </div>
+
+                    <div class="button-row">
+
+                        <button class="primary" onclick="saveEducation()">
+
+                            <i class="fa-solid fa-floppy-disk"></i>
+
+                            Save Education
+
+                        </button>
+
+                        <button class="secondary" onclick="clearEducationForm()">
+
+                            <i class="fa-solid fa-rotate-left"></i>
+
+                            Reset
+
+                        </button>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+            <div class="section mt-20">
+
+                <div class="section-header">
+
+                    <h3>Education Records</h3>
+
+                </div>
+
+                <table>
+
+                    <thead>
+
+                    <tr>
+
+                        <th>Institution</th>
+
+                        <th>Course</th>
+
+                        <th>Completion</th>
+
+                        <th>Location</th>
+
+                    </tr>
+
+                    </thead>
+
+                    <tbody id="educationTableBody">
+
+                    <tr>
+
+                        <td colspan="4" style="text-align:center">
+
+                            No education records added.
+
+                        </td>
+
+                    </tr>
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+        </section>
+
+        <!-- ================= Experience ================= -->
+
+        <section id="experience" class="page">
+
+            <div class="section">
+
+                <div class="section-header">
+
+                    <h3>Experience</h3>
+
+                    <p>Add your work experience.</p>
+
+                </div>
+
+                <div class="form-container">
+
+                    <div class="form-grid">
+
+                        <div class="form-group">
+
+                            <label>Company Name</label>
+
+                            <input type="text" id="company" placeholder="Company Name">
+
+                        </div>
+
+                        <div class="form-group">
+
+                            <label>Position</label>
+
+                            <input type="text" id="position" placeholder="Software Engineer">
+
+                        </div>
+
+                        <div class="form-group">
+
+                            <label>Start Month & Year</label>
+
+                            <input type="text" id="startingMonthYear" placeholder="Jun 2024">
+
+                        </div>
+
+                        <div class="form-group">
+
+                            <label>End Month & Year</label>
+
+                            <input type="text" id="endingMonthYear" placeholder="Present">
+
+                        </div>
+
+                        <div class="form-group">
+
+                            <label>Location</label>
+
+                            <input type="text" id="placeOfCompany" placeholder="Gurgaon">
+
+                        </div>
+
+                        <div class="form-group full-width">
+
+                            <label>Golden Source of Truth</label>
+
+                            <textarea id="goldenSourceOfTruth" rows="8"
+                                placeholder="Describe everything you worked on in this company..."></textarea>
+
+                        </div>
+
+                    </div>
+
+                    <div class="button-row">
+
+                        <button class="primary" onclick="saveExperience()">
+
+                            <i class="fa-solid fa-floppy-disk"></i>
+
+                            Save Experience
+
+                        </button>
+
+                        <button class="secondary" onclick="clearExperienceForm()">
+
+                            <i class="fa-solid fa-rotate-left"></i>
+
+                            Reset
+
+                        </button>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+            <div class="section mt-20">
+
+                <div class="section-header">
+
+                    <h3>Experience History</h3>
+
+                </div>
+
+                <table>
+
+                    <thead>
+
+                    <tr>
+
+                        <th>Company</th>
+
+                        <th>Position</th>
+
+                        <th>Duration</th>
+
+                        <th>Location</th>
+
+                        <th>Action</th>
+
+                    </tr>
+
+                    </thead>
+
+                    <tbody id="experienceTableBody">
+
+                    <tr>
+
+                        <td colspan="5" style="text-align:center">
+
+                            No Experience Added
+
+                        </td>
+
+                    </tr>
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+        </section>
+
+        <!-- ================= Technical Skills ================= -->
+
+        <section id="skills" class="page">
+
+            <div class="section">
+
+                <div class="section-header">
+
+                    <h3>Technical Skills</h3>
+
+                    <p>Add your technical skills grouped by category.</p>
+
+                </div>
+
+                <div class="form-container">
+
+                    <div class="form-grid">
+
+                        <div class="form-group">
+
+                            <label>Skill Name</label>
+
+                            <input type="text" id="skillName" placeholder="Spring Boot">
+
+                        </div>
+
+                        <div class="form-group">
+
+                            <label>Skill Type</label>
+
+                            <select id="skillType">
+
+                                <option value="">Select Skill Type</option>
+
+                                <option value="Language">Language</option>
+
+                                <option value="Backend">Backend</option>
+
+                                <option value="Database">Database</option>
+
+                                <option value="Cloud_DevOps">Cloud / DevOps</option>
+
+                                <option value="Architecture">Architecture</option>
+
+                                <option value="Dependency_Management">Dependency Management</option>
+
+                                <option value="Version_Control">Version Control</option>
+
+                                <option value="Testing">Testing</option>
+
+                                <option value="Fundamentals">Fundamentals</option>
+
+                                <option value="AI_Fundamentals">AI Fundamentals</option>
+
+                            </select>
+
+                        </div>
+
+                    </div>
+
+                    <div class="button-row">
+
+                        <button class="primary" onclick="saveTechnicalSkill()">
+
+                            <i class="fa-solid fa-floppy-disk"></i>
+
+                            Save Skill
+
+                        </button>
+
+                        <button class="secondary" onclick="clearSkillForm()">
+
+                            <i class="fa-solid fa-rotate-left"></i>
+
+                            Reset
+
+                        </button>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+            <div class="section mt-20">
+
+                <div class="section-header">
+
+                    <h3>Technical Skills</h3>
+
+                </div>
+
+                <table>
+
+                    <thead>
+
+                    <tr>
+
+                        <th>Skill</th>
+
+                        <th>Category</th>
+
+                        <th>Action</th>
+
+                    </tr>
+
+                    </thead>
+
+                    <tbody id="skillsTableBody">
+
+                    <tr>
+
+                        <td colspan="3" style="text-align:center">
+
+                            No skills added.
+
+                        </td>
+
+                    </tr>
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+        </section>
+
+        <!-- ================= Projects ================= -->
+
+        <section id="projects" class="page">
+
+            <div class="section">
+
+                <div class="section-header">
+
+                    <h3>Projects</h3>
+
+                    <p>Add your projects and technologies used.</p>
+
+                </div>
+
+                <div class="form-container">
+
+                    <div class="form-grid">
+
+                        <div class="form-group">
+
+                            <label>Project Name</label>
+
+                            <input type="text" id="projectName" placeholder="AI Resume Builder">
+
+                        </div>
+
+                        <div class="form-group">
+
+                            <label>Technologies</label>
+
+                            <input type="text" id="technologies" placeholder="Java, Spring Boot, OpenAI, MySQL">
+
+                        </div>
+
+                        <div class="form-group full-width">
+
+                            <label>Highlights</label>
+
+                            <textarea id="highlights" rows="8"
+                                placeholder="Describe your project, achievements and responsibilities..."></textarea>
+
+                        </div>
+
+                    </div>
+
+                    <div class="button-row">
+
+                        <button class="primary" onclick="saveProject()">
+
+                            <i class="fa-solid fa-floppy-disk"></i>
+
+                            Save Project
+
+                        </button>
+
+                        <button class="secondary" onclick="clearProjectForm()">
+
+                            <i class="fa-solid fa-rotate-left"></i>
+
+                            Reset
+
+                        </button>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+            <div class="section mt-20">
+
+                <div class="section-header">
+
+                    <h3>Project List</h3>
+
+                </div>
+
+                <table>
+
+                    <thead>
+
+                    <tr>
+
+                        <th>Project</th>
+
+                        <th>Technologies</th>
+
+                        <th>Highlights</th>
+
+                        <th>Action</th>
+
+                    </tr>
+
+                    </thead>
+
+                    <tbody id="projectTableBody">
+
+                    <tr>
+
+                        <td colspan="4" style="text-align:center">
+
+                            No projects added.
+
+                        </td>
+
+                    </tr>
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+        </section>
+
+        <!-- ================= Keyword Analysis ================= -->
+
+        <section id="keywords" class="page">
+
+            <div class="section">
+
+                <div class="section-header">
+
+                    <h3>Extract Keywords from Job Description</h3>
+
+                    <p>Paste the Job Description below.</p>
+
+                </div>
+
+                <div class="form-container">
+
+                    <div class="form-group">
+
+                        <label>Job Description</label>
+
+                        <textarea id="keywordJD" rows="10"
+                            placeholder="Paste complete Job Description here..."></textarea>
+
+                    </div>
+
+                    <div class="button-row">
+
+                        <button class="primary" onclick="extractKeywords()">
+
+                            <i class="fa-solid fa-magnifying-glass"></i>
+
+                            Extract Keywords
+
+                        </button>
+
+                        <button class="secondary" onclick="clearKeywordExtraction()">
+
+                            Reset
+
+                        </button>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+            <div class="section mt-20">
+
+                <div class="section-header">
+
+                    <h3>Extracted Keywords</h3>
+
+                </div>
+
+                <div id="keywordResult" class="keyword-container">
+
+                    No keywords extracted.
+
+                </div>
+
+            </div>
+
+            <div class="section mt-20">
+
+                <div class="section-header">
+
+                    <h3>Keyword Gap Analysis</h3>
+
+                    <p>Compare your profile against the Job Description.</p>
+
+                </div>
+
+                <div class="form-container">
+
+                    <div class="form-group">
+
+                        <label>Phone Number</label>
+
+                        <input type="text" id="analysisPhone" placeholder="9876543210">
+
+                    </div>
+
+                    <div class="form-group">
+
+                        <label>Job Description</label>
+
+                        <textarea id="analysisJD" rows="10" placeholder="Paste Job Description"></textarea>
+
+                    </div>
+
+                    <div class="button-row">
+
+                        <button class="primary" onclick="analyzeKeywords()">
+
+                            <i class="fa-solid fa-chart-column"></i>
+
+                            Analyze
+
+                        </button>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+            <div class="section mt-20">
+
+                <div class="section-header">
+
+                    <h3>Analysis Result</h3>
+
+                </div>
+
+                <div class="analysis-grid">
+
+                    <div class="analysis-card">
+
+                        <h4>Matched Keywords</h4>
+
+                        <div id="matchedKeywords">
+
+                            No data
+
+                        </div>
+
+                    </div>
+
+                    <div class="analysis-card">
+
+                        <h4>Missing Keywords</h4>
+
+                        <div id="missingKeywords">
+
+                            No data
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        </section>
+
+        <!-- ================= Resume Generator ================= -->
+
+        <section id="resume" class="page">
+
+            <div class="section">
+
+                <div class="section-header">
+
+                    <h3>AI Resume Generator</h3>
+
+                    <p>Generate an ATS-Optimized Resume for any Job Description.</p>
+
+                </div>
+
+                <div class="form-container">
+
+                    <div class="form-grid">
+
+                        <div class="form-group">
+
+                            <label>Phone Number</label>
+
+                            <input type="text" id="resumePhone" placeholder="9876543210">
+
+                        </div>
+
+                        <div class="form-group">
+
+                            <label>Resume Template</label>
+
+                            <select id="resumeTemplate">
+
+                                <option value="modern">Modern</option>
+
+                                <option value="classic">Classic</option>
+
+                                <option value="minimal">Minimal</option>
+
+                                <option value="ats">ATS Optimized</option>
+
+                            </select>
+
+                        </div>
+
+                    </div>
+
+                    <div class="form-group">
+
+                        <label>Job Description</label>
+
+                        <textarea id="jobDescription" rows="14"
+                            placeholder="Paste complete Job Description here..."></textarea>
+
+                    </div>
+
+                    <div class="button-row">
+
+                        <button class="primary" onclick="generateResume()">
+
+                            <i class="fa-solid fa-wand-magic-sparkles"></i>
+
+                            Generate Resume
+
+                        </button>
+
+                        <button class="secondary" onclick="clearResumeForm()">
+
+                            Reset
+
+                        </button>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+            <div class="section mt-20">
+
+                <div class="section-header">
+
+                    <h3>Generation Status</h3>
+
+                </div>
+
+                <div class="status-container">
+
+                    <div class="status-card">
+
+                        <i class="fa-solid fa-circle-check"></i>
+
+                        <h4>Status</h4>
+
+                        <p id="generationStatus">
+
+                            Waiting...
+
+                        </p>
+
+                    </div>
+
+                    <div class="status-card">
+
+                        <i class="fa-solid fa-file-lines"></i>
+
+                        <h4>Template</h4>
+
+                        <p id="selectedTemplate">
+
+                            Modern
+
+                        </p>
+
+                    </div>
+
+                    <div class="status-card">
+
+                        <i class="fa-solid fa-file-pdf"></i>
+
+                        <h4>Generated File</h4>
+
+                        <p id="generatedResume">
+
+                            Not Generated
+
+                        </p>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+            <div class="section mt-20">
+
+                <div class="section-header">
+
+                    <h3>Downloads</h3>
+
+                </div>
+
+                <div class="download-buttons">
+
+                    <button disabled id="downloadPdf">
+
+                        <i class="fa-solid fa-file-pdf"></i>
+
+                        Download PDF
+
+                    </button>
+
+                    <button disabled id="downloadLatex">
+
+                        <i class="fa-solid fa-file-code"></i>
+
+                        Download LaTeX
+
+                    </button>
+
+                    <button disabled id="downloadTypst">
+
+                        <i class="fa-solid fa-file"></i>
+
+                        Download Typst
+
+                    </button>
+
+                </div>
+
+            </div>
+
+        </section>
+
+        <!-- ================= Settings ================= -->
+
+        <section id="settings" class="page">
+
+            <div class="section">
+
+                <div class="section-header">
+
+                    <h3>General Settings</h3>
+
+                    <p>Configure your Job Application Assistant.</p>
+
+                </div>
+
+                <div class="form-container">
+
+                    <div class="form-grid">
+
+                        <div class="form-group">
+
+                            <label>Backend URL</label>
+
+                            <input type="text" id="backendUrl" value="http://localhost:8080">
+
+                        </div>
+
+                        <div class="form-group">
+
+                            <label>Default Resume Template</label>
+
+                            <select id="defaultTemplate">
+
+                                <option value="modern">Modern</option>
+
+                                <option value="classic">Classic</option>
+
+                                <option value="minimal">Minimal</option>
+
+                                <option value="ats">ATS Optimized</option>
+
+                            </select>
+
+                        </div>
+
+                        <div class="form-group">
+
+                            <label>Theme</label>
+
+                            <select id="theme">
+
+                                <option value="light">Light</option>
+
+                                <option value="dark">Dark</option>
+
+                            </select>
+
+                        </div>
+
+                        <div class="form-group">
+
+                            <label>Default Phone Number</label>
+
+                            <input type="text" id="defaultPhone" placeholder="9876543210">
+
+                        </div>
+
+                    </div>
+
+                    <div class="button-row">
+
+                        <button class="primary" onclick="saveSettings()">
+
+                            <i class="fa-solid fa-floppy-disk"></i>
+
+                            Save Settings
+
+                        </button>
+
+                        <button class="secondary" onclick="resetSettings()">
+
+                            Reset
+
+                        </button>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+            <div class="section mt-20">
+
+                <div class="section-header">
+
+                    <h3>AI Provider</h3>
+
+                </div>
+
+                <div class="form-container">
+
+                    <div class="form-group">
+
+                        <label>Select AI Provider</label>
+
+                        <select id="aiProvider">
+
+                            <option>OpenAI</option>
+
+                            <option>Gemini</option>
+
+                            <option>Claude</option>
+
+                            <option>Ollama</option>
+
+                        </select>
+
+                    </div>
+
+                    <div class="form-group">
+
+                        <label>Model Name</label>
+
+                        <input type="text" id="modelName" placeholder="gpt-5.5">
+
+                    </div>
+
+                </div>
+
+            </div>
+
+            <div class="section mt-20">
+
+                <div class="section-header">
+
+                    <h3>Features</h3>
+
+                </div>
+
+                <div class="settings-grid">
+
+                    <label>
+
+                        <input type="checkbox" id="enableKeyword">
+
+                        Enable Keyword Analysis
+
+                    </label>
+
+                    <label>
+
+                        <input type="checkbox" id="enableATS">
+
+                        Enable ATS Analysis
+
+                    </label>
+
+                    <label>
+
+                        <input type="checkbox" id="enableResumeRewrite">
+
+                        Enable AI Resume Rewrite
+
+                    </label>
+
+                    <label>
+
+                        <input type="checkbox" id="enableDarkMode">
+
+                        Enable Dark Mode
+
+                    </label>
+
+                </div>
+
+            </div>
+
+            <div class="section mt-20">
+
+                <div class="section-header">
+
+                    <h3>About</h3>
+
+                </div>
+
+                <div class="about-box">
+
+                    <h2>Job Application Assistant</h2>
+
+                    <p>Version 1.0.0</p>
+
+                    <p>AI Powered Resume Builder & Job Application Assistant</p>
+
+                    <p>Built using HTML • CSS • JavaScript + Spring Boot</p>
+
+                </div>
+
+            </div>
+
+        </section>
+
+    </main>
+
+</div>
+
+<!-- ================= Scripts ================= -->
+
+<script src="js/api.js"></script>
+
+<script src="js/app.js"></script>
+
+<script src="js/personalDetails.js"></script>
+
+<script src="js/education.js"></script>
+
+<script src="js/experience.js"></script>
+
+<script src="js/technical-skills.js"></script>
+
+<script src="js/project.js"></script>
+
+<script src="js/keyword.js"></script>
+
+<script src="js/resume.js"></script>
+
+<script src="js/settings.js"></script>
+
+</body>
+</html>

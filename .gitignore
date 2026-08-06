@@ -10,6 +10,7 @@ target/
 
 # Logs
 *.log
+*.gitignore
 
 # Optional
 PLAN.md
@@ -17,3 +18,4 @@ resumeSWE.pdf
 sample.tex
 generated-resumes/
 dayanand_jha_SWE2.pdf
+*.pdf
