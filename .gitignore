@@ -20,3 +20,6 @@ generated-resumes/
 dayanand_jha_SWE2.pdf
 *.pdf
 *.md
+
+# Scraped Indeed jobs (shared with PWP_jobhunt)
+indeed-jobs/

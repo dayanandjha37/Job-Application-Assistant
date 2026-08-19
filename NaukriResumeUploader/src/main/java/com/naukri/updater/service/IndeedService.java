@@ -26,6 +26,8 @@ public class IndeedService {
 
     private final AppLogger appLogger;
 
+    private final IndeedJobExportService jobExportService;
+
     // ============================================================
     // CONFIGURATION
     // ============================================================
@@ -565,6 +567,14 @@ public class IndeedService {
             }
 
 
+            if (jobExportService.isExported("indeed:" + jobId)) {
+
+                appLogger.log("Already exported Indeed job: " + jobId);
+
+                continue;
+            }
+
+
             try {
 
                 boolean canContinue = processSingleJob(page, jobId);
@@ -663,6 +673,8 @@ public class IndeedService {
         IndeedJob job = extractJobDetails(page, jobId);
 
         logJobDetails(job);
+
+        jobExportService.append(job);
 
         return true;
     }
