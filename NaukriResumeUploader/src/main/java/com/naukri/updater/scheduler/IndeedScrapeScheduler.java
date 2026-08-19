@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 @Component
 @RequiredArgsConstructor
-public class IndeedJobApplyScheduler {
+public class IndeedScrapeScheduler {
 
     private final IndeedService indeedService;
     private final AppLogger appLogger;
@@ -26,12 +26,11 @@ public class IndeedJobApplyScheduler {
      * 30 seconds after Spring Boot starts.
      */
     @Scheduled(fixedDelay = 3_600_000, initialDelay = 30_000)
-    public void scheduleIndeedApplications() {
+    public void scheduleIndeedScrape() {
 
         if (!running.compareAndSet(false, true)) {
 
             appLogger.log("Previous Indeed scheduler run " + "is still active. Skipping.");
-
             return;
         }
 
