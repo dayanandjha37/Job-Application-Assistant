@@ -138,4 +138,73 @@ class IndeedJobExportServiceTest {
 
         assertEquals("indeed:jk1", appended.get("jobId").asText());
     }
+
+
+    // ============================================================
+    // READ BACK
+    // ============================================================
+
+    @Test
+    void readAllReturnsEveryParsedJobInFileOrder() {
+
+        exportService.append(job("jk1", "Backend Engineer"));
+        exportService.append(job("jk2", "Data Engineer"));
+
+        List<IndeedJob> jobs = exportService.readAll();
+
+        assertEquals(2, jobs.size());
+
+        assertEquals("indeed:jk1", jobs.get(0).jobId());
+        assertEquals("Backend Engineer", jobs.get(0).title());
+        assertEquals("Acme Corp", jobs.get(0).company());
+        assertEquals("indeed:jk2", jobs.get(1).jobId());
+    }
+
+    @Test
+    void readAllReturnsEmptyListWhenFileMissing() {
+
+        assertTrue(exportService.readAll().isEmpty());
+    }
+
+    @Test
+    void readAllSkipsMalformedLines() throws IOException {
+
+        exportService.append(job("jk1", "Backend Engineer"));
+
+        Files.writeString(exportFile, "{not json at all\n", java.nio.charset.StandardCharsets.UTF_8,
+                java.nio.file.StandardOpenOption.APPEND);
+
+        List<IndeedJob> jobs = exportService.readAll();
+
+        assertEquals(1, jobs.size());
+
+        assertEquals("indeed:jk1", jobs.get(0).jobId());
+    }
+
+    @Test
+    void readSinceKeepsOnlyJobsScrapedAtOrAfterFilter() {
+
+        IndeedJob old = new IndeedJob(
+                "indeed:jkOld",
+                "indeed",
+                "Acme Corp",
+                "Old Job",
+                "Bengaluru, Karnataka",
+                "https://in.indeed.com/viewjob?jk=jkOld",
+                "Full JD text.",
+                null,
+                null,
+                LocalDateTime.of(2026, 8, 18, 9, 0));
+
+        exportService.append(old);
+        exportService.append(job("jk1", "Backend Engineer"));
+
+        List<IndeedJob> sinceAug19 = exportService.readSince(LocalDateTime.of(2026, 8, 19, 0, 0));
+
+        assertEquals(1, sinceAug19.size());
+
+        assertEquals("indeed:jk1", sinceAug19.get(0).jobId());
+
+        assertEquals(2, exportService.readSince(null).size());
+    }
 }

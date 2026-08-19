@@ -14,7 +14,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -91,6 +94,68 @@ public class IndeedJobExportService {
 
             return false;
         }
+    }
+
+
+    // ============================================================
+    // READ BACK
+    // ============================================================
+
+    /*
+     * All jobs currently in the export file, file order. Missing file or
+     * malformed lines are skipped, never fatal — same contract as append.
+     */
+    public List<IndeedJob> readAll() {
+
+        return readSince(null);
+    }
+
+    /*
+     * Jobs scraped at or after the given time (null = no filter). Jobs with a
+     * null scrapedAt never match a filter.
+     */
+    public List<IndeedJob> readSince(LocalDateTime since) {
+
+        Path file = Paths.get(exportFilePath);
+
+        if (!Files.exists(file)) {
+            return List.of();
+        }
+
+        List<IndeedJob> jobs = new ArrayList<>();
+
+        try {
+
+            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+
+                String trimmed = line.trim();
+
+                if (trimmed.isEmpty()) {
+                    continue;
+                }
+
+                try {
+
+                    IndeedJob job = JSON.readValue(trimmed, IndeedJob.class);
+
+                    if (since == null || (job.scrapedAt() != null && !job.scrapedAt().isBefore(since))) {
+                        jobs.add(job);
+                    }
+
+                } catch (Exception malformed) {
+
+                    appLogger.log("Skipping malformed line in " + exportFilePath);
+                }
+            }
+
+        } catch (IOException e) {
+
+            appLogger.logError("Unable to read exported Indeed jobs file: " + exportFilePath, e);
+
+            return List.of();
+        }
+
+        return jobs;
     }
 
 
