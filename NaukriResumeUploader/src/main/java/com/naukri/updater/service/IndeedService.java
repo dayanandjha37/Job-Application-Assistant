@@ -34,6 +34,8 @@ public class IndeedService {
 
     private final JobhuntUserService jobhuntUserService;
 
+    private final IndeedRepoPushService repoPushService;
+
     // ============================================================
     // CONFIGURATION
     // ============================================================
@@ -177,6 +179,12 @@ public class IndeedService {
             appLogger.logError("Indeed processing failed.", e);
 
         } finally {
+
+            // Push the run's exported *.jsonl to the private indeed-jobs repo.
+            // Best effort by contract: failures are logged inside the service
+            // and never propagate into the scrape run's outcome. Runs before
+            // the flag clears so a concurrent trigger cannot interleave.
+            repoPushService.commitAndPush();
 
             processing.set(false);
 
