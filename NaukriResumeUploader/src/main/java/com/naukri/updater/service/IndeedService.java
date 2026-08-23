@@ -4,6 +4,7 @@ import com.microsoft.playwright.*;
 import com.microsoft.playwright.options.LoadState;
 import com.microsoft.playwright.options.WaitForSelectorState;
 import com.naukri.updater.model.IndeedJob;
+import com.naukri.updater.model.IndeedUserTarget;
 import com.naukri.updater.util.AppLogger;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
@@ -15,7 +16,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
@@ -28,6 +32,8 @@ public class IndeedService {
 
     private final IndeedJobExportService jobExportService;
 
+    private final JobhuntUserService jobhuntUserService;
+
     // ============================================================
     // CONFIGURATION
     // ============================================================
@@ -38,8 +44,13 @@ public class IndeedService {
     @Value("${indeed.brave.user.data.dir}")
     private String indeedUserDataDir;
 
+    // Legacy fallback: used only when no users dir is discovered (app runs
+    // without the PWP_jobhunt checkout present).
     @Value("${indeed.jobs.url:https://in.indeed.com}")
     private String indeedJobsUrl;
+
+    @Value("${indeed.jobs.export.file:./indeed-jobs/indeed-jobs.jsonl}")
+    private String indeedExportFile;
 
     @Value("${indeed.max.jobs.per.run:10}")
     private int maxJobsPerRun;
@@ -56,7 +67,10 @@ public class IndeedService {
     // ============================================================
 
     private Playwright playwright;
-    private BrowserContext context;
+
+    // One persistent context per user, launched lazily on that user's first
+    // scrape — a user with nothing to do never pays for a browser.
+    private final Map<String, BrowserContext> contextsByUser = new LinkedHashMap<>();
 
 
     // ============================================================
@@ -65,6 +79,7 @@ public class IndeedService {
 
     private final AtomicBoolean processing = new AtomicBoolean(false);
 
+    // JobIds are globally unique on Indeed, so one in-memory set serves all users.
     private final Set<String> processedJobIds = new LinkedHashSet<>();
 
 
@@ -79,29 +94,27 @@ public class IndeedService {
     // INITIALIZATION
     // ============================================================
 
+    /*
+     * Validates the environment and starts Playwright only. Browser contexts
+     * launch lazily per user in getContextFor — the multi-user run must not
+     * pay to open every profile up front.
+     */
     @PostConstruct
     public void init() {
 
         try {
 
             Path executable = Paths.get(braveExecutablePath);
-            Path userDataDirectory = Paths.get(indeedUserDataDir);
 
             if (!Files.exists(executable)) {
                 throw new IllegalStateException("Brave executable not found: " + braveExecutablePath);
             }
 
-            Files.createDirectories(userDataDirectory);
-
-            appLogger.log("Launching dedicated Brave browser for Indeed...");
+            Files.createDirectories(Paths.get(indeedUserDataDir));
 
             playwright = Playwright.create();
 
-            context = playwright.chromium().launchPersistentContext(userDataDirectory, new BrowserType.LaunchPersistentContextOptions().setExecutablePath(executable).setHeadless(false).setViewportSize(1440, 900).setArgs(java.util.List.of("--disable-blink-features=AutomationControlled", "--disable-features=IsolateOrigins,site-per-process", "--no-default-browser-check", "--no-first-run", "--disable-popup-blocking")));
-
-            context.addInitScript("Object.defineProperty(navigator, 'webdriver', {get: () => undefined});");
-
-            appLogger.log("Indeed Brave browser started successfully.");
+            appLogger.log("Indeed Playwright started (browsers launch per user on demand).");
 
         } catch (Exception e) {
 
@@ -121,6 +134,7 @@ public class IndeedService {
         if (isVerificationCooldownActive()) {
 
             logVerificationCooldown();
+
             return;
         }
 
@@ -133,14 +147,77 @@ public class IndeedService {
 
         try {
 
+            List<IndeedUserTarget> targets = jobhuntUserService.discoverTargets();
+
+            if (targets.isEmpty()) {
+
+                appLogger.log("No Indeed users discovered — falling back to the legacy single target.");
+
+                targets = List.of(legacyTarget());
+            }
+
             appLogger.log("========================================");
-            appLogger.log("Starting Indeed job processing...");
 
-            Page page = getOrCreateIndeedPage();
+            appLogger.log("Starting Indeed job processing for " + targets.size() + " user(s)...");
 
-            appLogger.log("Opening Indeed: " + indeedJobsUrl);
+            for (IndeedUserTarget target : targets) {
 
-            page.navigate(indeedJobsUrl);
+                if (isVerificationCooldownActive()) {
+
+                    appLogger.log("Stopping remaining Indeed users because verification was detected.");
+
+                    break;
+                }
+
+                processUser(target);
+            }
+
+        } catch (Exception e) {
+
+            appLogger.logError("Indeed processing failed.", e);
+
+        } finally {
+
+            processing.set(false);
+
+            appLogger.log("Indeed processing finished.");
+
+            appLogger.log("========================================");
+        }
+    }
+
+    /*
+     * Single-user behavior from before multi-user support: the configured
+     * landing URL, export file, and warm profile, with manual-login waits.
+     */
+    private IndeedUserTarget legacyTarget() {
+
+        return new IndeedUserTarget(
+                "default",
+                indeedJobsUrl,
+                Paths.get(indeedUserDataDir),
+                Paths.get(indeedExportFile),
+                true);
+    }
+
+
+    // ============================================================
+    // PER-USER PROCESS
+    // ============================================================
+
+    private void processUser(IndeedUserTarget target) {
+
+        appLogger.log("----------------------------------------");
+
+        appLogger.log("Indeed user: " + target.name() + (target.primary() ? " (primary)" : " (logged out)"));
+
+        appLogger.log("Opening Indeed: " + target.searchUrl());
+
+        try {
+
+            Page page = getOrCreateIndeedPage(target);
+
+            page.navigate(target.searchUrl());
 
             page.waitForLoadState(LoadState.DOMCONTENTLOADED);
 
@@ -159,14 +236,14 @@ public class IndeedService {
 
                     activateVerificationCooldown();
 
-                    appLogger.log("Verification not resolved within timeout. " + "Stopping this run.");
+                    appLogger.log("Verification not resolved within timeout. Stopping this run.");
 
                     return;
                 }
 
                 appLogger.log("Verification resolved. Reloading Indeed jobs page.");
 
-                page.navigate(indeedJobsUrl);
+                page.navigate(target.searchUrl());
 
                 page.waitForLoadState(LoadState.DOMCONTENTLOADED);
 
@@ -180,20 +257,30 @@ public class IndeedService {
 
             if (isOnLoginPage(page)) {
 
+                // Only the primary profile has a session worth logging into —
+                // and only the owner can do it. A login wall on a logged-out
+                // user's search means Indeed wants an account: skip, never block.
+                if (!target.primary()) {
+
+                    appLogger.log("Indeed login wall for logged-out user — skipping: " + target.name());
+
+                    return;
+                }
+
                 appLogger.log("Indeed session is not authenticated.");
 
                 triggerManualAlert("Indeed login required — please log in " + "in the open browser window.");
 
                 if (!waitForManualLogin(page)) {
 
-                    appLogger.log("Timed out waiting for Indeed login. " + "Aborting run.");
+                    appLogger.log("Timed out waiting for Indeed login. " + "Skipping user: " + target.name());
 
                     return;
                 }
 
                 appLogger.log("Indeed login completed. Resuming automation.");
 
-                page.navigate(indeedJobsUrl);
+                page.navigate(target.searchUrl());
 
                 page.waitForLoadState(LoadState.DOMCONTENTLOADED);
 
@@ -207,25 +294,54 @@ public class IndeedService {
 
             if (!waitForJobCards(page)) {
 
-                appLogger.log("No Indeed job cards were found.");
+                appLogger.log("No Indeed job cards were found for user: " + target.name());
 
                 return;
             }
 
 
-            processVisibleJobs(page);
+            processVisibleJobs(page, target);
 
         } catch (Exception e) {
 
-            appLogger.logError("Indeed processing failed.", e);
+            appLogger.logError("Indeed processing failed for user: " + target.name(), e);
+        }
+    }
 
-        } finally {
 
-            processing.set(false);
+    // ============================================================
+    // PER-USER BROWSER CONTEXT
+    // ============================================================
 
-            appLogger.log("Indeed processing finished.");
+    private BrowserContext getContextFor(IndeedUserTarget target) {
 
-            appLogger.log("========================================");
+        BrowserContext existing = contextsByUser.get(target.name());
+
+        if (existing != null) {
+            return existing;
+        }
+
+        try {
+
+            Path userDataDirectory = target.profileDir();
+
+            Files.createDirectories(userDataDirectory);
+
+            appLogger.log("Launching dedicated Brave browser for Indeed user: " + target.name());
+
+            BrowserContext context = playwright.chromium().launchPersistentContext(userDataDirectory, new BrowserType.LaunchPersistentContextOptions().setExecutablePath(Paths.get(braveExecutablePath)).setHeadless(false).setViewportSize(1440, 900).setArgs(java.util.List.of("--disable-blink-features=AutomationControlled", "--disable-features=IsolateOrigins,site-per-process", "--no-default-browser-check", "--no-first-run", "--disable-popup-blocking")));
+
+            context.addInitScript("Object.defineProperty(navigator, 'webdriver', {get: () => undefined});");
+
+            contextsByUser.put(target.name(), context);
+
+            appLogger.log("Indeed Brave browser started for user: " + target.name());
+
+            return context;
+
+        } catch (Exception e) {
+
+            throw new IllegalStateException("Unable to launch Indeed browser for user " + target.name(), e);
         }
     }
 
@@ -234,12 +350,9 @@ public class IndeedService {
     // GET / CREATE INDEED PAGE
     // ============================================================
 
-    private Page getOrCreateIndeedPage() {
+    private Page getOrCreateIndeedPage(IndeedUserTarget target) {
 
-        if (context == null) {
-
-            throw new IllegalStateException("Indeed BrowserContext has not been initialized.");
-        }
+        BrowserContext context = getContextFor(target);
 
         for (Page page : context.pages()) {
 
@@ -406,18 +519,21 @@ public class IndeedService {
             Locator turnstile = page.locator("iframe[src*='challenges.cloudflare.com'], " + "iframe[src*='turnstile'], " + ".cf-turnstile, " + "#cf-challenge-running");
 
             if (turnstile.count() > 0) {
+
                 return true;
             }
 
             Locator body = page.locator("body");
 
             if (body.count() == 0) {
+
                 return false;
             }
 
             String bodyText = body.innerText();
 
             if (bodyText == null) {
+
                 return false;
             }
 
@@ -445,12 +561,10 @@ public class IndeedService {
         appLogger.log("Indeed automation paused for " + verificationCooldownMinutes + " minutes because verification was detected.");
     }
 
-
     private boolean isVerificationCooldownActive() {
 
         return System.currentTimeMillis() < verificationBlockedUntil;
     }
-
 
     private void logVerificationCooldown() {
 
@@ -511,7 +625,7 @@ public class IndeedService {
     // PROCESS VISIBLE JOBS
     // ============================================================
 
-    private void processVisibleJobs(Page page) {
+    private void processVisibleJobs(Page page, IndeedUserTarget target) {
 
         Locator jobCards = page.locator("a.jcs-JobTitle");
 
@@ -567,7 +681,7 @@ public class IndeedService {
             }
 
 
-            if (jobExportService.isExported("indeed:" + jobId)) {
+            if (jobExportService.isExported(target.exportFile(), "indeed:" + jobId)) {
 
                 appLogger.log("Already exported Indeed job: " + jobId);
 
@@ -577,7 +691,7 @@ public class IndeedService {
 
             try {
 
-                boolean canContinue = processSingleJob(page, jobId);
+                boolean canContinue = processSingleJob(page, jobId, target);
 
                 if (!canContinue) {
                     break;
@@ -597,7 +711,7 @@ public class IndeedService {
     // PROCESS SINGLE JOB
     // ============================================================
 
-    private boolean processSingleJob(Page page, String jobId) {
+    private boolean processSingleJob(Page page, String jobId, IndeedUserTarget target) {
 
         appLogger.log("----------------------------------------");
 
@@ -607,6 +721,7 @@ public class IndeedService {
         if (isVerificationRequired(page)) {
 
             activateVerificationCooldown();
+
             return false;
         }
 
@@ -647,6 +762,7 @@ public class IndeedService {
             if (isVerificationRequired(page)) {
 
                 activateVerificationCooldown();
+
                 return false;
             }
 
@@ -674,7 +790,7 @@ public class IndeedService {
 
         logJobDetails(job);
 
-        jobExportService.append(job);
+        jobExportService.append(target.exportFile(), job);
 
         return true;
     }
@@ -769,6 +885,7 @@ public class IndeedService {
                     String text = locator.first().innerText();
 
                     if (text != null && !text.isBlank()) {
+
                         return text.trim();
                     }
                 }
@@ -792,6 +909,7 @@ public class IndeedService {
                 String text = locator.first().innerText();
 
                 if (text != null && !text.isBlank()) {
+
                     return text.trim();
                 }
             }
@@ -910,6 +1028,7 @@ public class IndeedService {
                 + description.substring(0, Math.min(300, description.length())).replaceAll("\\s+", " "));
     }
 
+
     // ============================================================
     // CLEANUP
     // ============================================================
@@ -917,19 +1036,22 @@ public class IndeedService {
     @PreDestroy
     public void cleanup() {
 
-        appLogger.log("Closing Indeed browser...");
+        appLogger.log("Closing Indeed browsers...");
 
 
-        try {
+        for (Map.Entry<String, BrowserContext> entry : contextsByUser.entrySet()) {
 
-            if (context != null) {
-                context.close();
+            try {
+
+                entry.getValue().close();
+
+            } catch (Exception e) {
+
+                appLogger.logError("Error closing Indeed BrowserContext for user: " + entry.getKey(), e);
             }
-
-        } catch (Exception e) {
-
-            appLogger.logError("Error closing Indeed BrowserContext.", e);
         }
+
+        contextsByUser.clear();
 
 
         try {
@@ -944,6 +1066,6 @@ public class IndeedService {
         }
 
 
-        appLogger.log("Indeed browser closed.");
+        appLogger.log("Indeed browsers closed.");
     }
 }

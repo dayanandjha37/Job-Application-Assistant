@@ -20,12 +20,13 @@ public class IndeedScrapeScheduler {
 
 
     /*
-     * Runs every hour.
+     * Runs every 3 hours while the app is up.
      *
      * First attempt:
-     * 30 seconds after Spring Boot starts.
+     * 30 seconds after Spring Boot starts — so starting the app kicks off a
+     * scrape immediately, then the cadence repeats.
      */
-    @Scheduled(fixedDelay = 3_600_000, initialDelay = 30_000)
+    @Scheduled(fixedDelay = 10_800_000, initialDelay = 30_000)
     public void scheduleIndeedScrape() {
 
         if (!running.compareAndSet(false, true)) {

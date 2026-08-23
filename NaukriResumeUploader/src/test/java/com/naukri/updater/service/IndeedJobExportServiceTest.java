@@ -60,6 +60,21 @@ class IndeedJobExportServiceTest {
                 LocalDateTime.of(2026, 8, 19, 10, 15));
     }
 
+    private static IndeedJob oldJob(String jk, String title) {
+
+        return new IndeedJob(
+                "indeed:" + jk,
+                "indeed",
+                "Acme Corp",
+                title,
+                "Bengaluru, Karnataka",
+                "https://in.indeed.com/viewjob?jk=" + jk,
+                "Full JD text.",
+                null,
+                null,
+                LocalDateTime.of(2026, 8, 17, 9, 0));
+    }
+
     private List<String> lines() throws IOException {
 
         return Files.readAllLines(exportFile);
@@ -206,5 +221,66 @@ class IndeedJobExportServiceTest {
         assertEquals("indeed:jk1", sinceAug19.get(0).jobId());
 
         assertEquals(2, exportService.readSince(null).size());
+    }
+
+
+    // ============================================================
+    // PER-USER FILES
+    // ============================================================
+
+    @Test
+    void perFileAppendDedupesWithinThatFileOnly() throws Exception {
+
+        Path dayanand = tempDir.resolve("indeed-jobs").resolve("dayanand.jsonl");
+        Path piyush = tempDir.resolve("indeed-jobs").resolve("piyush.jsonl");
+
+        assertTrue(exportService.append(dayanand, job("jk1", "Backend Engineer")));
+        assertTrue(exportService.append(piyush, job("jk1", "Backend Engineer")));
+
+        // Same job in two users' files is legitimate — dedupe is per file.
+        assertFalse(exportService.append(dayanand, job("jk1", "Backend Engineer")));
+        assertFalse(exportService.append(piyush, job("jk1", "Backend Engineer")));
+
+        assertTrue(exportService.isExported(dayanand, "indeed:jk1"));
+        assertTrue(exportService.isExported(piyush, "indeed:jk1"));
+
+        assertEquals(1, Files.readAllLines(dayanand).size());
+        assertEquals(1, Files.readAllLines(piyush).size());
+    }
+
+    @Test
+    void readAllMergesLegacyFileAndExportDirDedupedByJobId() throws Exception {
+
+        Path dir = tempDir.resolve("exports");
+
+        Files.createDirectories(dir);
+
+        Path alpha = dir.resolve("alpha.jsonl");
+        Path beta = dir.resolve("beta.jsonl");
+
+        ReflectionTestUtils.setField(exportService, "exportDirPath", dir.toString());
+
+        // Legacy file and alpha carry the same job — first occurrence wins.
+        exportService.append(job("jkShared", "Legacy Copy"));
+        exportService.append(alpha, job("jkShared", "Alpha Copy"));
+        exportService.append(alpha, job("jkA1", "Alpha Only"));
+        exportService.append(beta, oldJob("jkB1", "Beta Only"));
+
+        List<IndeedJob> jobs = exportService.readAll();
+
+        assertEquals(3, jobs.size());
+
+        assertEquals("Legacy Copy", jobs.get(0).title());
+
+        // The since filter applies per file before the merge dedupe.
+        assertEquals(2, exportService.readSince(LocalDateTime.of(2026, 8, 19, 0, 0)).size());
+    }
+
+    @Test
+    void readAllWithoutExportDirKeepsLegacySingleFileBehavior() {
+
+        exportService.append(job("jk1", "Backend Engineer"));
+
+        assertEquals(1, exportService.readAll().size());
     }
 }

@@ -17,16 +17,19 @@ import java.nio.file.StandardOpenOption;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
- * Appends scraped Indeed jobs to the shared JSONL file that PWP_jobhunt
- * reads as an additional job source (one JSON line per job).
+ * Appends scraped Indeed jobs to per-user JSONL files (one JSON line per job)
+ * inside the export dir — a local clone of the private indeed-jobs data repo
+ * that PWP_jobhunt reads as an additional job source.
  * <p>
- * Dedupe is by jobId against everything already in the file, so re-running
- * against the same cards (also across app restarts) never writes duplicate
- * lines. Malformed existing lines are skipped, never fatal.
+ * Dedupe is by jobId against everything already in that user's file, so
+ * re-running against the same cards (also across app restarts) never writes
+ * duplicate lines. Malformed existing lines are skipped, never fatal.
  */
 @Service
 @RequiredArgsConstructor
@@ -40,22 +43,24 @@ public class IndeedJobExportService {
     @Value("${indeed.jobs.export.file:./indeed-jobs/indeed-jobs.jsonl}")
     private String exportFilePath;
 
-    // JobIds already present in the file. Loaded once on first use so a
-    // restarted app still dedupes against everything ever exported.
-    private final Set<String> exportedJobIds = new HashSet<>();
+    // Per-user files live here as <dir>/<user>.jsonl. Optional: blank keeps
+    // the service single-file (legacy behavior).
+    @Value("${indeed.jobs.export.dir:}")
+    private String exportDirPath;
 
-    private boolean exportedJobIdsLoaded = false;
+    // JobIds already present in each file, keyed by file. Loaded once per
+    // file on first use so a restarted app still dedupes against everything
+    // ever exported.
+    private final Map<Path, Set<String>> exportedJobIdsByFile = new LinkedHashMap<>();
 
 
     // ============================================================
-    // CHECK / APPEND
+    // CHECK / APPEND (legacy single-file API)
     // ============================================================
 
     public boolean isExported(String jobId) {
 
-        loadExportedJobIds();
-
-        return exportedJobIds.contains(jobId);
+        return isExported(Paths.get(exportFilePath), jobId);
     }
 
     /*
@@ -64,7 +69,26 @@ public class IndeedJobExportService {
      */
     public boolean append(IndeedJob job) {
 
-        if (isExported(job.jobId())) {
+        return append(Paths.get(exportFilePath), job);
+    }
+
+
+    // ============================================================
+    // CHECK / APPEND (per-file API)
+    // ============================================================
+
+    public boolean isExported(Path file, String jobId) {
+
+        loadExportedJobIds(file);
+
+        Set<String> ids = exportedJobIdsByFile.get(file);
+
+        return ids != null && ids.contains(jobId);
+    }
+
+    public boolean append(Path file, IndeedJob job) {
+
+        if (isExported(file, job.jobId())) {
 
             appLogger.log("Indeed job already exported, skipping: " + job.jobId());
 
@@ -73,8 +97,6 @@ public class IndeedJobExportService {
 
         try {
 
-            Path file = Paths.get(exportFilePath);
-
             if (file.getParent() != null) {
                 Files.createDirectories(file.getParent());
             }
@@ -82,9 +104,13 @@ public class IndeedJobExportService {
             Files.writeString(file, JSON.writeValueAsString(job) + "\n", StandardCharsets.UTF_8,
                     StandardOpenOption.CREATE, StandardOpenOption.APPEND);
 
-            exportedJobIds.add(job.jobId());
+            Set<String> ids = exportedJobIdsByFile.get(file);
 
-            appLogger.log("Exported Indeed job to " + exportFilePath + ": " + job.jobId());
+            if (ids != null) {
+                ids.add(job.jobId());
+            }
+
+            appLogger.log("Exported Indeed job to " + file + ": " + job.jobId());
 
             return true;
 
@@ -102,8 +128,10 @@ public class IndeedJobExportService {
     // ============================================================
 
     /*
-     * All jobs currently in the export file, file order. Missing file or
-     * malformed lines are skipped, never fatal — same contract as append.
+     * All scraped jobs across the legacy file and every per-user *.jsonl in
+     * the export dir, deduped by jobId (first occurrence wins), file order.
+     * Missing files or malformed lines are skipped, never fatal — same
+     * contract as append. Backs the /api/indeed/jobs inspection endpoint.
      */
     public List<IndeedJob> readAll() {
 
@@ -116,7 +144,54 @@ public class IndeedJobExportService {
      */
     public List<IndeedJob> readSince(LocalDateTime since) {
 
-        Path file = Paths.get(exportFilePath);
+        LinkedHashMap<String, IndeedJob> jobsByJobId = new LinkedHashMap<>();
+
+        for (Path file : exportFiles()) {
+
+            for (IndeedJob job : readFile(file, since)) {
+                jobsByJobId.putIfAbsent(job.jobId(), job);
+            }
+        }
+
+        return List.copyOf(jobsByJobId.values());
+    }
+
+    /*
+     * The legacy default file, then every *.jsonl in the export dir (sorted
+     * by file name so merged order is stable).
+     */
+    private List<Path> exportFiles() {
+
+        List<Path> files = new ArrayList<>();
+
+        Path legacy = Paths.get(exportFilePath);
+
+        if (Files.exists(legacy)) {
+            files.add(legacy);
+        }
+
+        if (exportDirPath != null && !exportDirPath.isBlank()) {
+
+            Path dir = Paths.get(exportDirPath);
+
+            if (Files.isDirectory(dir)) {
+
+                try (var stream = Files.list(dir)) {
+
+                    stream.filter(file -> file.getFileName().toString().endsWith(".jsonl"))
+                            .sorted()
+                            .forEach(files::add);
+
+                } catch (IOException e) {
+                    appLogger.logError("Unable to list Indeed export dir: " + exportDirPath, e);
+                }
+            }
+        }
+
+        return files;
+    }
+
+    private List<IndeedJob> readFile(Path file, LocalDateTime since) {
 
         if (!Files.exists(file)) {
             return List.of();
@@ -143,14 +218,13 @@ public class IndeedJobExportService {
                     }
 
                 } catch (Exception malformed) {
-
-                    appLogger.log("Skipping malformed line in " + exportFilePath);
+                    appLogger.log("Skipping malformed line in " + file);
                 }
             }
 
         } catch (IOException e) {
 
-            appLogger.logError("Unable to read exported Indeed jobs file: " + exportFilePath, e);
+            appLogger.logError("Unable to read exported Indeed jobs file: " + file, e);
 
             return List.of();
         }
@@ -163,49 +237,47 @@ public class IndeedJobExportService {
     // LOAD EXISTING IDS
     // ============================================================
 
-    private synchronized void loadExportedJobIds() {
+    private synchronized void loadExportedJobIds(Path file) {
 
-        if (exportedJobIdsLoaded) {
+        if (exportedJobIdsByFile.containsKey(file)) {
             return;
         }
 
-        exportedJobIdsLoaded = true;
+        Set<String> jobIds = new HashSet<>();
 
-        Path file = Paths.get(exportFilePath);
+        if (Files.exists(file)) {
 
-        if (!Files.exists(file)) {
-            return;
-        }
+            try {
 
-        try {
+                for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
 
-            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+                    String trimmed = line.trim();
 
-                String trimmed = line.trim();
-
-                if (trimmed.isEmpty()) {
-                    continue;
-                }
-
-                try {
-
-                    JsonNode json = JSON.readTree(trimmed);
-
-                    if (json.has("jobId")) {
-                        exportedJobIds.add(json.get("jobId").asText());
+                    if (trimmed.isEmpty()) {
+                        continue;
                     }
 
-                } catch (Exception malformed) {
+                    try {
 
-                    appLogger.log("Skipping malformed line in " + exportFilePath);
+                        JsonNode json = JSON.readTree(trimmed);
+
+                        if (json.has("jobId")) {
+                            jobIds.add(json.get("jobId").asText());
+                        }
+
+                    } catch (Exception malformed) {
+                        appLogger.log("Skipping malformed line in " + file);
+                    }
                 }
+
+            } catch (IOException e) {
+
+                appLogger.logError("Unable to read exported Indeed jobs file: " + file, e);
             }
-
-            appLogger.log("Loaded " + exportedJobIds.size() + " exported Indeed job id(s) from " + exportFilePath);
-
-        } catch (IOException e) {
-
-            appLogger.logError("Unable to read exported Indeed jobs file: " + exportFilePath, e);
         }
+
+        exportedJobIdsByFile.put(file, jobIds);
+
+        appLogger.log("Loaded " + jobIds.size() + " exported Indeed job id(s) from " + file);
     }
 }
