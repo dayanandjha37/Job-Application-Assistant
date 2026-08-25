@@ -77,6 +77,11 @@ class IndeedServiceCooldownTest {
         // falls back to the legacy single target; its browser launch fails
         // because Playwright was never started in this unit test. The run
         // still gets past the cooldown guard — which is what is asserted.
+        // The legacy URL must be set too: without Spring's @Value default it
+        // is null, and the target's search list rejects null entries.
+        ReflectionTestUtils.setField(indeedService, "indeedJobsUrl",
+                "https://in.indeed.com/jobs?q=legacy");
+
         ReflectionTestUtils.setField(indeedService, "indeedUserDataDir",
                 tempDir.resolve("legacy-profile").toString());
 

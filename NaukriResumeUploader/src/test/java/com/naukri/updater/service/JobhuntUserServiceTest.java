@@ -72,7 +72,7 @@ class JobhuntUserServiceTest {
         Files.writeString(paused.resolve("profile.json"), profile("Old Role", "Remote", "senior"));
         Files.createFile(paused.resolve(".paused"));
 
-        List<IndeedUserTarget> targets = userService.discoverTargets(0);
+        List<IndeedUserTarget> targets = userService.discoverTargets();
 
         assertEquals(2, targets.size());
 
@@ -84,17 +84,17 @@ class JobhuntUserServiceTest {
     }
 
     @Test
-    void derivesSearchUrlExportFileAndProfileDirFromProfile() throws IOException {
+    void derivesSearchUrlsExportFileAndProfileDirFromProfile() throws IOException {
 
         createUser("dayanand", profile("Software Developer", "Bengaluru", "mid"));
         createUser("piyush", profile("Data Analyst", "Pune", "entry"));
 
-        List<IndeedUserTarget> targets = userService.discoverTargets(0);
+        List<IndeedUserTarget> targets = userService.discoverTargets();
 
         IndeedUserTarget primary = targets.get(0);
 
-        assertEquals("https://in.indeed.com/jobs?q=Software+Developer&l=Bengaluru&fromage=7&explvl=mid_level",
-                primary.searchUrl());
+        assertEquals(List.of("https://in.indeed.com/jobs?q=Software+Developer&l=Bengaluru&fromage=7&explvl=mid_level"),
+                primary.searchUrls());
 
         assertEquals(primaryProfileDir, primary.profileDir());
 
@@ -103,8 +103,8 @@ class JobhuntUserServiceTest {
 
         IndeedUserTarget secondary = targets.get(1);
 
-        assertTrue(secondary.searchUrl().contains("q=Data+Analyst"));
-        assertTrue(secondary.searchUrl().contains("explvl=entry_level"));
+        assertTrue(secondary.searchUrls().get(0).contains("q=Data+Analyst"));
+        assertTrue(secondary.searchUrls().get(0).contains("explvl=entry_level"));
 
         // Logged-out users get a sibling cookie jar, never the primary profile.
         assertEquals(
@@ -112,6 +112,38 @@ class JobhuntUserServiceTest {
                 secondary.profileDir());
 
         assertEquals(exportDir.resolve("piyush.jsonl"), secondary.exportFile());
+    }
+
+    @Test
+    void derivesOneSearchPerTargetTitleSoEveryRunSweepsThemAll() throws IOException {
+
+        createUser("dayanand", """
+                {
+                  "current_title": "Software Developer",
+                  "target_titles": ["AI Application Engineer", "Backend Engineer", "Data Engineer"],
+                  "locations": ["Bengaluru"],
+                  "seniority": "mid"
+                }
+                """);
+
+        List<IndeedUserTarget> targets = userService.discoverTargets();
+
+        assertEquals(1, targets.size());
+
+        List<String> searchUrls = targets.get(0).searchUrls();
+
+        assertEquals(3, searchUrls.size());
+
+        assertTrue(searchUrls.get(0).contains("q=AI+Application+Engineer"));
+        assertTrue(searchUrls.get(1).contains("q=Backend+Engineer"));
+        assertTrue(searchUrls.get(2).contains("q=Data+Engineer"));
+
+        // Every search keeps the same location/freshness/level filters.
+        for (String url : searchUrls) {
+            assertTrue(url.contains("l=Bengaluru"));
+            assertTrue(url.contains("fromage=7"));
+            assertTrue(url.contains("explvl=mid_level"));
+        }
     }
 
     @Test
@@ -124,7 +156,7 @@ class JobhuntUserServiceTest {
         Path broken = Files.createDirectories(usersDir.resolve("brokenuser"));
         Files.writeString(broken.resolve("profile.json"), "{not json");
 
-        List<IndeedUserTarget> targets = userService.discoverTargets(0);
+        List<IndeedUserTarget> targets = userService.discoverTargets();
 
         assertEquals(1, targets.size());
 
@@ -139,7 +171,7 @@ class JobhuntUserServiceTest {
         // No target_titles and no current_title -> nothing to search for.
         createUser("titleless", "{ \"name\": \"No Title\" }");
 
-        List<IndeedUserTarget> targets = userService.discoverTargets(0);
+        List<IndeedUserTarget> targets = userService.discoverTargets();
 
         assertEquals(1, targets.size());
 
@@ -152,7 +184,7 @@ class JobhuntUserServiceTest {
         ReflectionTestUtils.setField(userService, "usersDir",
                 tempDir.resolve("does-not-exist").toString());
 
-        assertTrue(userService.discoverTargets(0).isEmpty());
+        assertTrue(userService.discoverTargets().isEmpty());
     }
 
     @Test
@@ -160,12 +192,12 @@ class JobhuntUserServiceTest {
 
         ReflectionTestUtils.setField(userService, "usersDir", "");
 
-        assertTrue(userService.discoverTargets(0).isEmpty());
+        assertTrue(userService.discoverTargets().isEmpty());
 
         ReflectionTestUtils.setField(userService, "usersDir", usersDir.toString());
         ReflectionTestUtils.setField(userService, "exportDir", "");
 
-        assertTrue(userService.discoverTargets(0).isEmpty());
+        assertTrue(userService.discoverTargets().isEmpty());
     }
 
 

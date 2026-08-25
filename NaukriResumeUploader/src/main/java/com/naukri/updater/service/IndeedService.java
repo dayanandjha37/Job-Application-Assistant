@@ -202,7 +202,7 @@ public class IndeedService {
 
         return new IndeedUserTarget(
                 "default",
-                indeedJobsUrl,
+                List.of(indeedJobsUrl),
                 Paths.get(indeedUserDataDir),
                 Paths.get(indeedExportFile),
                 true);
@@ -219,13 +219,84 @@ public class IndeedService {
 
         appLogger.log("Indeed user: " + target.name() + (target.primary() ? " (primary)" : " (logged out)"));
 
-        appLogger.log("Opening Indeed: " + target.searchUrl());
+        try {
+
+            // One lazy per-user context/page shared by every search in the sweep.
+            Page page = getOrCreateIndeedPage(target);
+
+            sweepSearches(target, searchUrl -> processSearch(page, target, searchUrl));
+
+        } catch (Exception e) {
+
+            appLogger.logError("Indeed processing failed for user: " + target.name(), e);
+        }
+    }
+
+
+    // ============================================================
+    // SEARCH SWEEP (Story 14: all target titles every run)
+    // ============================================================
+
+    /*
+     * One search step of a user's sweep: navigate, scrape the visible cards.
+     * Injected so the sweep order/stop semantics stay unit-testable without
+     * a browser. Returns whether the user's remaining searches should run.
+     */
+    @FunctionalInterface
+    interface SearchStep {
+
+        boolean run(String searchUrl);
+    }
+
+    /*
+     * Sweeps every derived search URL for one user. There is deliberately no
+     * shared job budget here — indeed.max.jobs.per.run applies inside each
+     * search, so an earlier title can never starve a later one. The sweep
+     * stops when a search reports the user should not continue (login wall
+     * skipped, unresolved verification, login timeout) or when the global
+     * verification cooldown activates mid-sweep.
+     */
+    void sweepSearches(IndeedUserTarget target, SearchStep searchStep) {
+
+        List<String> searchUrls = target.searchUrls();
+
+        for (int i = 0; i < searchUrls.size(); i++) {
+
+            if (isVerificationCooldownActive()) {
+
+                appLogger.log("Stopping remaining Indeed searches for " + target.name()
+                        + " because verification was detected.");
+
+                return;
+            }
+
+            appLogger.log("Opening Indeed search (" + (i + 1) + "/" + searchUrls.size()
+                    + ") for " + target.name() + ": " + searchUrls.get(i));
+
+            if (!searchStep.run(searchUrls.get(i))) {
+
+                return;
+            }
+        }
+    }
+
+
+    // ============================================================
+    // PER-SEARCH PROCESS
+    // ============================================================
+
+    /*
+     * One search URL. Returns false when this user's remaining searches must
+     * be skipped: unresolved verification (global cooldown activated), a
+     * login wall on a logged-out user, or a primary-login timeout. A search
+     * with no job cards (e.g. zero results for one title) or a failed
+     * navigation returns true — later titles still get their turn.
+     */
+    private boolean processSearch(Page page, IndeedUserTarget target, String searchUrl) {
 
         try {
 
-            Page page = getOrCreateIndeedPage(target);
-
-            page.navigate(target.searchUrl());
+            page.navigate(searchUrl);
 
             page.waitForLoadState(LoadState.DOMCONTENTLOADED);
 
@@ -246,12 +317,12 @@ public class IndeedService {
 
                     appLogger.log("Verification not resolved within timeout. Stopping this run.");
 
-                    return;
+                    return false;
                 }
 
                 appLogger.log("Verification resolved. Reloading Indeed jobs page.");
 
-                page.navigate(target.searchUrl());
+                page.navigate(searchUrl);
 
                 page.waitForLoadState(LoadState.DOMCONTENTLOADED);
 
@@ -272,7 +343,7 @@ public class IndeedService {
 
                     appLogger.log("Indeed login wall for logged-out user — skipping: " + target.name());
 
-                    return;
+                    return false;
                 }
 
                 appLogger.log("Indeed session is not authenticated.");
@@ -283,12 +354,12 @@ public class IndeedService {
 
                     appLogger.log("Timed out waiting for Indeed login. " + "Skipping user: " + target.name());
 
-                    return;
+                    return false;
                 }
 
                 appLogger.log("Indeed login completed. Resuming automation.");
 
-                page.navigate(target.searchUrl());
+                page.navigate(searchUrl);
 
                 page.waitForLoadState(LoadState.DOMCONTENTLOADED);
 
@@ -302,17 +373,27 @@ public class IndeedService {
 
             if (!waitForJobCards(page)) {
 
-                appLogger.log("No Indeed job cards were found for user: " + target.name());
+                // waitForJobCards activates the cooldown when verification
+                // blocked the cards; otherwise this title simply had none.
+                if (isVerificationCooldownActive()) {
+                    return false;
+                }
 
-                return;
+                appLogger.log("No Indeed job cards were found for search: " + searchUrl);
+
+                return true;
             }
 
 
             processVisibleJobs(page, target);
 
+            return true;
+
         } catch (Exception e) {
 
-            appLogger.logError("Indeed processing failed for user: " + target.name(), e);
+            appLogger.logError("Indeed search failed: " + searchUrl, e);
+
+            return true;
         }
     }
 
@@ -639,11 +720,13 @@ public class IndeedService {
 
         int totalJobs = jobCards.count();
 
+        // Cap semantics (Story 14): the limit applies to THIS search, not to
+        // the user's whole sweep — every target title gets its own full budget.
         int limit = Math.min(totalJobs, maxJobsPerRun);
 
         appLogger.log("Indeed jobs found: " + totalJobs);
 
-        appLogger.log("Maximum jobs this run: " + limit);
+        appLogger.log("Maximum jobs this search: " + limit);
 
 
         Set<String> jobIds = new LinkedHashSet<>();

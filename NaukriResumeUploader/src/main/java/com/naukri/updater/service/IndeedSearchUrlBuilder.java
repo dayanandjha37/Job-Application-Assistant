@@ -2,13 +2,18 @@ package com.naukri.updater.service;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
- * Derives an Indeed search URL from one user's profile.json fields. Pure and
- * static so the derivation (rotation, filters, encoding) is unit-testable
- * without a browser or Spring context.
+ * Derives one Indeed search URL per target title from a user's profile.json
+ * fields. Story 14: every run searches ALL of a user's target_titles — the
+ * old day-of-year rotation was deleted outright (same no-dead-code rule as
+ * Story 3). Pure and static so the derivation (title list, filters,
+ * encoding) is unit-testable without a browser or Spring context.
  */
 final class IndeedSearchUrlBuilder {
 
@@ -16,22 +21,45 @@ final class IndeedSearchUrlBuilder {
     }
 
     /*
-     * Returns null when no search title can be derived — the caller skips
+     * One URL per target_titles entry, in profile order, each carrying the
+     * same location/freshness/experience filters. Falls back to a single
+     * current_title URL when the list yields no usable title. An empty
+     * return value means no search title can be derived — the caller skips
      * that user instead of scraping an untargeted feed.
      */
-    static String build(String base,
-                        List<String> targetTitles,
-                        String currentTitle,
-                        String location,
-                        int fromageDays,
-                        String seniority,
-                        int rotationSeed) {
+    static List<String> buildAll(String base,
+                                 List<String> targetTitles,
+                                 String currentTitle,
+                                 String location,
+                                 int fromageDays,
+                                 String seniority) {
 
-        String title = pickTitle(targetTitles, currentTitle, rotationSeed);
+        Set<String> titles = new LinkedHashSet<>();
 
-        if (title == null) {
-            return null;
+        if (targetTitles != null) {
+
+            for (String title : targetTitles) {
+
+                if (title != null && !title.isBlank()) {
+                    titles.add(title.trim());
+                }
+            }
         }
+
+        if (titles.isEmpty() && currentTitle != null && !currentTitle.isBlank()) {
+            titles.add(currentTitle.trim());
+        }
+
+        List<String> urls = new ArrayList<>();
+
+        for (String title : titles) {
+            urls.add(buildUrl(base, title, location, fromageDays, seniority));
+        }
+
+        return urls;
+    }
+
+    private static String buildUrl(String base, String title, String location, int fromageDays, String seniority) {
 
         StringBuilder url = new StringBuilder(base);
 
@@ -52,31 +80,6 @@ final class IndeedSearchUrlBuilder {
         }
 
         return url.toString();
-    }
-
-    /*
-     * Rotates through target_titles statelessly: the seed (day-of-year) modulo
-     * the list size, so consecutive days search different titles without any
-     * persisted state. Falls back to current_title when the list is empty.
-     */
-    private static String pickTitle(List<String> targetTitles, String currentTitle, int rotationSeed) {
-
-        if (targetTitles != null && !targetTitles.isEmpty()) {
-
-            int index = Math.floorMod(rotationSeed, targetTitles.size());
-
-            String rotated = targetTitles.get(index);
-
-            if (rotated != null && !rotated.isBlank()) {
-                return rotated.trim();
-            }
-        }
-
-        if (currentTitle != null && !currentTitle.isBlank()) {
-            return currentTitle.trim();
-        }
-
-        return null;
     }
 
     /*

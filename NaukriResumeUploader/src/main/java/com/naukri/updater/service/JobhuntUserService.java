@@ -13,13 +13,13 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
  * Discovers who gets scraped from the PWP_jobhunt users/ directory and derives
- * each user's Indeed search URL from their profile.json. Mirrors the Python
+ * each user's Indeed search URLs from their profile.json — one per
+ * target_titles entry (Story 14: all titles every run). Mirrors the Python
  * side's user semantics (_user_dirs() in jobhunt/cli.py): sample is scaffold,
  * a .paused marker opts a user out, only dirs with a readable profile.json
  * participate. The primary user (machine owner, warm logged-in profile) runs
@@ -64,15 +64,6 @@ public class JobhuntUserService {
      */
     public List<IndeedUserTarget> discoverTargets() {
 
-        return discoverTargets(LocalDate.now().getDayOfYear());
-    }
-
-    /*
-     * rotationSeed picks which target_title is searched today (day-of-year by
-     * default); package-private overload keeps the rotation testable.
-     */
-    List<IndeedUserTarget> discoverTargets(int rotationSeed) {
-
         if (usersDir == null || usersDir.isBlank() || exportDir == null || exportDir.isBlank()) {
             return List.of();
         }
@@ -92,7 +83,7 @@ public class JobhuntUserService {
 
             for (Path userDir : userDirs.filter(Files::isDirectory).sorted().toList()) {
 
-                IndeedUserTarget target = buildTarget(userDir, rotationSeed);
+                IndeedUserTarget target = buildTarget(userDir);
 
                 if (target != null) {
                     targets.add(target);
@@ -117,8 +108,8 @@ public class JobhuntUserService {
         // logged-out cookie jar.
         targets.sort((a, b) -> Boolean.compare(b.primary(), a.primary()));
 
-        appLogger.log("Indeed scrape targets: "
-                + targets.stream().map(IndeedUserTarget::name).toList());
+        appLogger.log("Indeed scrape targets (searches): "
+                + targets.stream().map(t -> t.name() + "=" + t.searchUrls().size()).toList());
 
         return targets;
     }
@@ -128,7 +119,7 @@ public class JobhuntUserService {
     // PER-USER TARGET
     // ============================================================
 
-    private IndeedUserTarget buildTarget(Path userDir, int rotationSeed) {
+    private IndeedUserTarget buildTarget(Path userDir) {
 
         String name = userDir.getFileName().toString();
 
@@ -149,16 +140,15 @@ public class JobhuntUserService {
 
             JsonNode profile = JSON.readTree(Files.readString(profileFile));
 
-            String searchUrl = IndeedSearchUrlBuilder.build(
+            List<String> searchUrls = IndeedSearchUrlBuilder.buildAll(
                     searchUrlBase,
                     readStringList(profile.get("target_titles")),
                     readText(profile.get("current_title")),
                     firstLocation(profile.get("locations")),
                     fromageDays,
-                    readText(profile.get("seniority")),
-                    rotationSeed);
+                    readText(profile.get("seniority")));
 
-            if (searchUrl == null) {
+            if (searchUrls.isEmpty()) {
 
                 appLogger.log("No search title derivable from profile.json — skipping Indeed user: " + name);
 
@@ -167,7 +157,7 @@ public class JobhuntUserService {
 
             boolean primary = name.equals(primaryUser);
 
-            return new IndeedUserTarget(name, searchUrl, profileDirFor(name, primary), exportFileFor(name), primary);
+            return new IndeedUserTarget(name, searchUrls, profileDirFor(name, primary), exportFileFor(name), primary);
 
         } catch (Exception e) {
 
