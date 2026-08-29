@@ -19,11 +19,11 @@ public class ResumeUploadScheduler {
     @Scheduled(fixedRate = 10800000)
     public void scheduleResumeUpload() {
         LocalTime now = LocalTime.now();
-        LocalTime start = LocalTime.of(7, 0);
-        LocalTime end = LocalTime.of(21, 0);
+        LocalTime start = LocalTime.of(0, 0);
+        LocalTime end = LocalTime.of(23, 59);
 
         if (now.isAfter(start) && now.isBefore(end)) {
-            appLogger.log("Scheduled window open (07:00 - 21:00). Starting upload process...");
+            appLogger.log("Scheduled window open (" + start + " - " + end + "). Starting upload process...");
             naukriService.uploadResume();
         } else {
             appLogger.log("Scheduled window closed. Skipping upload process.");
