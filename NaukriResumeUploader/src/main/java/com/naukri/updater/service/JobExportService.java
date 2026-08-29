@@ -1,6 +1,7 @@
 package com.naukri.updater.service;
 
 import com.naukri.updater.model.IndeedJob;
+import com.naukri.updater.model.ScrapedJob;
 import com.naukri.updater.util.AppLogger;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -23,17 +24,22 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Appends scraped Indeed jobs to per-user JSONL files (one JSON line per job)
- * inside the export dir — a local clone of the private indeed-jobs data repo
- * that PWP_jobhunt reads as an additional job source.
+ * One per-file JSONL export service serving EVERY scraped source (Indeed,
+ * Naukri, ...): appends one JSON line per job and dedupes by jobId against
+ * everything already in that file, so re-running against the same cards
+ * (also across app restarts) never writes duplicate lines. Malformed
+ * existing lines are skipped, never fatal.
  * <p>
- * Dedupe is by jobId against everything already in that user's file, so
- * re-running against the same cards (also across app restarts) never writes
- * duplicate lines. Malformed existing lines are skipped, never fatal.
+ * The per-file API below is fully source-agnostic — any path works, which
+ * is all the Naukri flow needs (&lt;exportDir&gt;/naukri/&lt;user&gt;.jsonl).
+ * The legacy single-file fallback and the merged read-back are Indeed's
+ * surface: they stay typed to IndeedJob and scan the export dir
+ * NON-recursively, so the naukri/ subdir stays out of them until a story
+ * deliberately extends it.
  */
 @Service
 @RequiredArgsConstructor
-public class IndeedJobExportService {
+public class JobExportService {
 
     private final AppLogger appLogger;
 
@@ -67,7 +73,7 @@ public class IndeedJobExportService {
      * Returns true when the job was appended, false when it was a duplicate
      * or the write failed. A failed write never fails the scrape run.
      */
-    public boolean append(IndeedJob job) {
+    public boolean append(ScrapedJob job) {
 
         return append(Paths.get(exportFilePath), job);
     }
@@ -86,11 +92,11 @@ public class IndeedJobExportService {
         return ids != null && ids.contains(jobId);
     }
 
-    public boolean append(Path file, IndeedJob job) {
+    public boolean append(Path file, ScrapedJob job) {
 
         if (isExported(file, job.jobId())) {
 
-            appLogger.log("Indeed job already exported, skipping: " + job.jobId());
+            appLogger.log("Job already exported, skipping: " + job.jobId());
 
             return false;
         }
@@ -110,13 +116,13 @@ public class IndeedJobExportService {
                 ids.add(job.jobId());
             }
 
-            appLogger.log("Exported Indeed job to " + file + ": " + job.jobId());
+            appLogger.log("Exported job to " + file + ": " + job.jobId());
 
             return true;
 
         } catch (IOException e) {
 
-            appLogger.logError("Failed to export Indeed job: " + job.jobId(), e);
+            appLogger.logError("Failed to export job: " + job.jobId(), e);
 
             return false;
         }
@@ -128,10 +134,11 @@ public class IndeedJobExportService {
     // ============================================================
 
     /*
-     * All scraped jobs across the legacy file and every per-user *.jsonl in
-     * the export dir, deduped by jobId (first occurrence wins), file order.
-     * Missing files or malformed lines are skipped, never fatal — same
-     * contract as append. Backs the /api/indeed/jobs inspection endpoint.
+     * All scraped Indeed jobs across the legacy file and every per-user
+     * *.jsonl in the export dir, deduped by jobId (first occurrence wins),
+     * file order. Missing files or malformed lines are skipped, never fatal
+     * — same contract as append. Backs the /api/indeed/jobs inspection
+     * endpoint.
      */
     public List<IndeedJob> readAll() {
 
@@ -139,8 +146,8 @@ public class IndeedJobExportService {
     }
 
     /*
-     * Jobs scraped at or after the given time (null = no filter). Jobs with a
-     * null scrapedAt never match a filter.
+     * Indeed jobs scraped at or after the given time (null = no filter).
+     * Jobs with a null scrapedAt never match a filter.
      */
     public List<IndeedJob> readSince(LocalDateTime since) {
 
@@ -148,12 +155,27 @@ public class IndeedJobExportService {
 
         for (Path file : exportFiles()) {
 
-            for (IndeedJob job : readFile(file, since)) {
+            for (IndeedJob job : readFile(file, IndeedJob.class, since)) {
                 jobsByJobId.putIfAbsent(job.jobId(), job);
             }
         }
 
         return List.copyOf(jobsByJobId.values());
+    }
+
+
+    // ============================================================
+    // READ BACK (per-file, any source)
+    // ============================================================
+
+    /*
+     * Every parsed job in one JSONL file (any source: Indeed, Naukri, ...),
+     * in file order — the same read-back guarantee the Indeed merged reads
+     * give, typed to the caller's record.
+     */
+    public <T extends ScrapedJob> List<T> readFile(Path file, Class<T> type) {
+
+        return readFile(file, type, null);
     }
 
     /*
@@ -191,13 +213,13 @@ public class IndeedJobExportService {
         return files;
     }
 
-    private List<IndeedJob> readFile(Path file, LocalDateTime since) {
+    private <T extends ScrapedJob> List<T> readFile(Path file, Class<T> type, LocalDateTime since) {
 
         if (!Files.exists(file)) {
             return List.of();
         }
 
-        List<IndeedJob> jobs = new ArrayList<>();
+        List<T> jobs = new ArrayList<>();
 
         try {
 
@@ -211,7 +233,7 @@ public class IndeedJobExportService {
 
                 try {
 
-                    IndeedJob job = JSON.readValue(trimmed, IndeedJob.class);
+                    T job = JSON.readValue(trimmed, type);
 
                     if (since == null || (job.scrapedAt() != null && !job.scrapedAt().isBefore(since))) {
                         jobs.add(job);
@@ -224,7 +246,7 @@ public class IndeedJobExportService {
 
         } catch (IOException e) {
 
-            appLogger.logError("Unable to read exported Indeed jobs file: " + file, e);
+            appLogger.logError("Unable to read exported jobs file: " + file, e);
 
             return List.of();
         }
@@ -278,6 +300,6 @@ public class IndeedJobExportService {
 
         exportedJobIdsByFile.put(file, jobIds);
 
-        appLogger.log("Loaded " + jobIds.size() + " exported Indeed job id(s) from " + file);
+        appLogger.log("Loaded " + jobIds.size() + " exported job id(s) from " + file);
     }
 }

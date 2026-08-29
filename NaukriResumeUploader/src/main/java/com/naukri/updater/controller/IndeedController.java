@@ -1,8 +1,8 @@
 package com.naukri.updater.controller;
 
 import com.naukri.updater.model.IndeedJob;
-import com.naukri.updater.service.IndeedJobExportService;
 import com.naukri.updater.service.IndeedService;
+import com.naukri.updater.service.JobExportService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -22,7 +22,7 @@ public class IndeedController {
 
     private final IndeedService indeedService;
 
-    private final IndeedJobExportService indeedJobExportService;
+    private final JobExportService indeedJobExportService;
 
     @PostMapping("/process")
     public ResponseEntity<String> processIndeedJobs() {

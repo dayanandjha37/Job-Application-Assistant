@@ -42,7 +42,7 @@ class IndeedServiceCooldownTest {
 
         indeedService = new IndeedService(
                 appLogger,
-                new IndeedJobExportService(appLogger),
+                new JobExportService(appLogger),
                 new JobhuntUserService(appLogger),
                 new IndeedRepoPushService(appLogger));
     }

@@ -23,5 +23,5 @@ public record IndeedJob(
         String description,
         String salary,
         LocalDateTime postedAt,
-        LocalDateTime scrapedAt) {
+        LocalDateTime scrapedAt) implements ScrapedJob {
 }

@@ -1,8 +1,8 @@
 package com.naukri.updater.controller;
 
 import com.naukri.updater.model.IndeedJob;
-import com.naukri.updater.service.IndeedJobExportService;
 import com.naukri.updater.service.IndeedService;
+import com.naukri.updater.service.JobExportService;
 import com.naukri.updater.util.AppLogger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -25,7 +25,7 @@ class IndeedControllerTest {
     @TempDir
     Path tempDir;
 
-    private IndeedJobExportService exportService;
+    private JobExportService exportService;
 
     private MockMvc mockMvc;
 
@@ -37,7 +37,7 @@ class IndeedControllerTest {
         ReflectionTestUtils.setField(appLogger, "logFilePath",
                 tempDir.resolve("test-app.log").toString());
 
-        exportService = new IndeedJobExportService(appLogger);
+        exportService = new JobExportService(appLogger);
 
         ReflectionTestUtils.setField(exportService, "exportFilePath",
                 tempDir.resolve("indeed-jobs").resolve("indeed-jobs.jsonl").toString());

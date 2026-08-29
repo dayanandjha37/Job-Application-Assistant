@@ -1,6 +1,7 @@
 package com.naukri.updater.service;
 
 import com.naukri.updater.model.IndeedJob;
+import com.naukri.updater.model.NaukriJob;
 import com.naukri.updater.util.AppLogger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,7 +20,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class IndeedJobExportServiceTest {
+/*
+ * Indeed-side guarantees of the ONE source-agnostic JobExportService
+ * (renamed from IndeedJobExportService in Story 16) — assertions are the
+ * pre-generalization Indeed tests, unmodified apart from the rename. The
+ * Naukri section below pins the same guarantees for the second source.
+ */
+class JobExportServiceTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -28,7 +35,7 @@ class IndeedJobExportServiceTest {
 
     private Path exportFile;
 
-    private IndeedJobExportService exportService;
+    private JobExportService exportService;
 
     @BeforeEach
     void setUp() throws IOException {
@@ -40,7 +47,7 @@ class IndeedJobExportServiceTest {
 
         exportFile = tempDir.resolve("indeed-jobs").resolve("indeed-jobs.jsonl");
 
-        exportService = new IndeedJobExportService(appLogger);
+        exportService = new JobExportService(appLogger);
 
         ReflectionTestUtils.setField(exportService, "exportFilePath", exportFile.toString());
     }
@@ -124,7 +131,7 @@ class IndeedJobExportServiceTest {
         // Simulate a previous app run: file on disk, fresh service instance.
         assertTrue(exportService.append(job("jk1", "Backend Engineer")));
 
-        IndeedJobExportService restarted = new IndeedJobExportService(
+        JobExportService restarted = new JobExportService(
                 (AppLogger) ReflectionTestUtils.getField(exportService, "appLogger"));
 
         ReflectionTestUtils.setField(restarted, "exportFilePath", exportFile.toString());
@@ -282,5 +289,96 @@ class IndeedJobExportServiceTest {
         exportService.append(job("jk1", "Backend Engineer"));
 
         assertEquals(1, exportService.readAll().size());
+    }
+
+
+    // ============================================================
+    // NAUKRI FILES (<exportDir>/naukri/<user>.jsonl — Story 16)
+    // ============================================================
+
+    private static NaukriJob naukriJob(String id, String title) {
+
+        return new NaukriJob(
+                "naukri:" + id,
+                "naukri",
+                "Acme Corp",
+                title,
+                "Bengaluru",
+                "https://www.naukri.com/job-listings-backend-engineer-acme-corp-bengalore-2-to-4-years-" + id,
+                "Full JD text.",
+                null,
+                null,
+                LocalDateTime.of(2026, 8, 29, 10, 15));
+    }
+
+    @Test
+    void naukriAppendWritesOneJsonLinePerNewJobAndCreatesDirectory() throws Exception {
+
+        Path dayanand = tempDir.resolve("indeed-jobs").resolve("naukri").resolve("dayanand.jsonl");
+
+        assertTrue(exportService.append(dayanand, naukriJob("248010900001", "Backend Engineer")));
+        assertTrue(exportService.append(dayanand, naukriJob("248010900002", "Data Engineer")));
+
+        // In-session duplicate is skipped by jobId, like Indeed.
+        assertFalse(exportService.append(dayanand, naukriJob("248010900001", "Backend Engineer")));
+
+        List<String> lines = Files.readAllLines(dayanand);
+
+        assertEquals(2, lines.size());
+
+        JsonNode first = JSON.readTree(lines.get(0));
+        JsonNode second = JSON.readTree(lines.get(1));
+
+        assertEquals("naukri:248010900001", first.get("jobId").asText());
+        assertEquals("naukri", first.get("ats").asText());
+        assertEquals("Backend Engineer", first.get("title").asText());
+        assertEquals("naukri:248010900002", second.get("jobId").asText());
+
+        assertTrue(exportService.isExported(dayanand, "naukri:248010900001"));
+        assertFalse(exportService.isExported(dayanand, "naukri:999999999999"));
+    }
+
+    @Test
+    void naukriPerFileDedupeSurvivesRestart() throws Exception {
+
+        Path naukriFile = tempDir.resolve("indeed-jobs").resolve("naukri").resolve("dayanand.jsonl");
+
+        assertTrue(exportService.append(naukriFile, naukriJob("248010900001", "Backend Engineer")));
+
+        // Simulate a previous app run: file on disk, fresh service instance.
+        JobExportService restarted = new JobExportService(
+                (AppLogger) ReflectionTestUtils.getField(exportService, "appLogger"));
+
+        ReflectionTestUtils.setField(restarted, "exportFilePath", exportFile.toString());
+
+        assertFalse(restarted.append(naukriFile, naukriJob("248010900001", "Backend Engineer")));
+
+        assertTrue(restarted.append(naukriFile, naukriJob("248010900002", "Data Engineer")));
+
+        assertEquals(2, Files.readAllLines(naukriFile).size());
+
+        // Read-back gives typed NaukriJobs, in file order.
+        List<NaukriJob> jobs = restarted.readFile(naukriFile, NaukriJob.class);
+
+        assertEquals(2, jobs.size());
+        assertEquals("naukri:248010900001", jobs.get(0).jobId());
+        assertEquals("naukri", jobs.get(0).ats());
+        assertEquals("naukri:248010900002", jobs.get(1).jobId());
+    }
+
+    @Test
+    void naukriSubdirStaysOutOfTheIndeedMergedRead() throws Exception {
+
+        // The export dir scan is non-recursive and Indeed-only by decision
+        // (Story 15/20): a naukri/<user>.jsonl inside it must not leak into
+        // the /api/indeed/jobs merged read.
+        ReflectionTestUtils.setField(exportService, "exportDirPath",
+                tempDir.resolve("indeed-jobs").toString());
+
+        assertTrue(exportService.append(
+                tempDir.resolve("indeed-jobs").resolve("naukri").resolve("dayanand.jsonl"),
+                naukriJob("248010900001", "Backend Engineer")));
+
+        assertTrue(exportService.readAll().isEmpty());
     }
 }

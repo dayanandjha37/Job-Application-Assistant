@@ -30,7 +30,7 @@ public class IndeedService {
 
     private final AppLogger appLogger;
 
-    private final IndeedJobExportService jobExportService;
+    private final JobExportService jobExportService;
 
     private final JobhuntUserService jobhuntUserService;
 
