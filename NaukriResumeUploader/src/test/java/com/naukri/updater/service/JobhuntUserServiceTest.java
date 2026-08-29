@@ -1,6 +1,7 @@
 package com.naukri.updater.service;
 
 import com.naukri.updater.model.IndeedUserTarget;
+import com.naukri.updater.model.NaukriUserTarget;
 import com.naukri.updater.util.AppLogger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -198,6 +199,98 @@ class JobhuntUserServiceTest {
         ReflectionTestUtils.setField(userService, "exportDir", "");
 
         assertTrue(userService.discoverTargets().isEmpty());
+    }
+
+
+    // ============================================================
+    // NAUKRI DISCOVERY (Story 18 — same users/ scan, other recipe)
+    // ============================================================
+
+    private Path naukriProfileDir;
+
+    private void enableNaukriDiscovery() {
+
+        naukriProfileDir = tempDir.resolve("Naukri-Scrape-Automation");
+
+        ReflectionTestUtils.setField(userService, "naukriSearchUrlBase", "https://www.naukri.com");
+
+        ReflectionTestUtils.setField(userService, "naukriJobAgeDays", 7);
+
+        ReflectionTestUtils.setField(userService, "naukriScrapeProfileDir", naukriProfileDir.toString());
+    }
+
+    @Test
+    void discoversNaukriTargetsFromTheSameUsersScanPrimaryFirst() throws IOException {
+
+        enableNaukriDiscovery();
+
+        createUser("dayanand", profile("Software Developer", "Bengaluru", "mid"));
+        createUser("piyush", profile("Data Analyst", "Pune", "senior"));
+        createUser("sample", profile("Sample Role", "Nowhere", "mid"));
+
+        Path paused = Files.createDirectories(usersDir.resolve("pauseduser"));
+        Files.writeString(paused.resolve("profile.json"), profile("Old Role", "Remote", "senior"));
+        Files.createFile(paused.resolve(".paused"));
+
+        List<NaukriUserTarget> targets = userService.discoverNaukriTargets();
+
+        assertEquals(2, targets.size());
+
+        NaukriUserTarget primary = targets.get(0);
+
+        assertEquals("dayanand", primary.name());
+
+        assertTrue(primary.primary());
+
+        // Naukri recipe (NaukriSearchUrlBuilder), not the Indeed one.
+        assertEquals(List.of("https://www.naukri.com/software-developer-jobs-in-bengaluru?experience=2&jobAge=7"),
+                primary.searchUrls());
+
+        // The primary keeps the configured dedicated scrape profile.
+        assertEquals(naukriProfileDir, primary.profileDir());
+
+        NaukriUserTarget secondary = targets.get(1);
+
+        assertEquals("piyush", secondary.name());
+
+        assertTrue(secondary.searchUrls().get(0).contains("/data-analyst-jobs-in-pune?"));
+
+        assertTrue(secondary.searchUrls().get(0).contains("experience=5"));
+
+        // Logged-out users get a sibling cookie jar, never the base profile.
+        assertEquals(
+                naukriProfileDir.resolveSibling("Naukri-Scrape-Automation-piyush"),
+                secondary.profileDir());
+    }
+
+    @Test
+    void skipsNaukriUserWhoseProfileYieldsNoSearchTitle() throws IOException {
+
+        enableNaukriDiscovery();
+
+        createUser("dayanand", profile("Software Developer", "Bengaluru", "mid"));
+
+        // No target_titles and no current_title -> nothing to search for.
+        createUser("titleless", "{ \"name\": \"No Title\" }");
+
+        List<NaukriUserTarget> targets = userService.discoverNaukriTargets();
+
+        assertEquals(1, targets.size());
+
+        assertEquals("dayanand", targets.get(0).name());
+    }
+
+    @Test
+    void blankNaukriProfileDirDisablesNaukriDiscoveryButNotIndeed() throws IOException {
+
+        createUser("dayanand", profile("Software Developer", "Bengaluru", "mid"));
+
+        ReflectionTestUtils.setField(userService, "naukriScrapeProfileDir", "");
+
+        assertTrue(userService.discoverNaukriTargets().isEmpty());
+
+        // Indeed discovery does not depend on the Naukri scrape profile.
+        assertEquals(1, userService.discoverTargets().size());
     }
 
 

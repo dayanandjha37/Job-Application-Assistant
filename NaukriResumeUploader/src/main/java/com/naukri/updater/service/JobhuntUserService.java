@@ -1,6 +1,7 @@
 package com.naukri.updater.service;
 
 import com.naukri.updater.model.IndeedUserTarget;
+import com.naukri.updater.model.NaukriUserTarget;
 import com.naukri.updater.util.AppLogger;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
@@ -18,12 +19,13 @@ import java.util.List;
 
 /**
  * Discovers who gets scraped from the PWP_jobhunt users/ directory and derives
- * each user's Indeed search URLs from their profile.json — one per
- * target_titles entry (Story 14: all titles every run). Mirrors the Python
- * side's user semantics (_user_dirs() in jobhunt/cli.py): sample is scaffold,
- * a .paused marker opts a user out, only dirs with a readable profile.json
- * participate. The primary user (machine owner, warm logged-in profile) runs
- * first; everyone else is scraped logged out.
+ * each user's search URLs from their profile.json — one per target_titles
+ * entry (Story 14: all titles every run). Mirrors the Python side's user
+ * semantics (_user_dirs() in jobhunt/cli.py): sample is scaffold, a .paused
+ * marker opts a user out, only dirs with a readable profile.json participate.
+ * The primary user (machine owner) runs first. Two sources share this scan:
+ * Indeed (warm primary profile, everyone else logged out) and Naukri (all
+ * profiles dedicated and logged out, Story 18).
  */
 @Service
 @RequiredArgsConstructor
@@ -51,6 +53,18 @@ public class JobhuntUserService {
     @Value("${indeed.brave.user.data.dir}")
     private String primaryProfileDir;
 
+    // Naukri scrape discovery (Story 18): same users/ scan and profile.json
+    // fields, different URL recipe (NaukriSearchUrlBuilder) and its own
+    // dedicated logged-out profile dirs.
+    @Value("${naukri.search.url.base:https://www.naukri.com}")
+    private String naukriSearchUrlBase;
+
+    @Value("${naukri.search.jobage.days:7}")
+    private int naukriJobAgeDays;
+
+    @Value("${naukri.scrape.brave.user.data.dir:}")
+    private String naukriScrapeProfileDir;
+
 
     // ============================================================
     // TARGET DISCOVERY
@@ -68,33 +82,21 @@ public class JobhuntUserService {
             return List.of();
         }
 
-        Path dir = Paths.get(usersDir);
+        List<Path> userDirs = listUserDirs("Indeed");
 
-        if (!Files.isDirectory(dir)) {
-
-            appLogger.log("Indeed users dir not found: " + usersDir);
-
+        if (userDirs == null) {
             return List.of();
         }
 
         List<IndeedUserTarget> targets = new ArrayList<>();
 
-        try (var userDirs = Files.list(dir)) {
+        for (Path userDir : userDirs) {
 
-            for (Path userDir : userDirs.filter(Files::isDirectory).sorted().toList()) {
+            IndeedUserTarget target = buildTarget(userDir);
 
-                IndeedUserTarget target = buildTarget(userDir);
-
-                if (target != null) {
-                    targets.add(target);
-                }
+            if (target != null) {
+                targets.add(target);
             }
-
-        } catch (IOException | UncheckedIOException e) {
-
-            appLogger.logError("Unable to scan Indeed users dir: " + usersDir, e);
-
-            return List.of();
         }
 
         if (targets.isEmpty()) {
@@ -114,6 +116,54 @@ public class JobhuntUserService {
         return targets;
     }
 
+    /**
+     * Naukri counterpart of {@link #discoverTargets()} (Story 18): the same
+     * users/ scan and profile.json fields, but the Naukri URL recipe
+     * (NaukriSearchUrlBuilder) and dedicated logged-out scrape profiles.
+     * Empty when the users dir is not configured/missing, yields no valid
+     * users, or the Naukri scrape profile dir is not configured — the caller
+     * then has nothing to scrape (no legacy fallback exists for Naukri).
+     */
+    public List<NaukriUserTarget> discoverNaukriTargets() {
+
+        if (usersDir == null || usersDir.isBlank()
+                || naukriScrapeProfileDir == null || naukriScrapeProfileDir.isBlank()) {
+            return List.of();
+        }
+
+        List<Path> userDirs = listUserDirs("Naukri");
+
+        if (userDirs == null) {
+            return List.of();
+        }
+
+        List<NaukriUserTarget> targets = new ArrayList<>();
+
+        for (Path userDir : userDirs) {
+
+            NaukriUserTarget target = buildNaukriTarget(userDir);
+
+            if (target != null) {
+                targets.add(target);
+            }
+        }
+
+        if (targets.isEmpty()) {
+
+            appLogger.log("No Naukri scrape targets discovered in " + usersDir);
+
+            return List.of();
+        }
+
+        // Same order as Indeed: primary first.
+        targets.sort((a, b) -> Boolean.compare(b.primary(), a.primary()));
+
+        appLogger.log("Naukri scrape targets (searches): "
+                + targets.stream().map(t -> t.name() + "=" + t.searchUrls().size()).toList());
+
+        return targets;
+    }
+
 
     // ============================================================
     // PER-USER TARGET
@@ -123,22 +173,13 @@ public class JobhuntUserService {
 
         String name = userDir.getFileName().toString();
 
-        if ("sample".equals(name) || Files.exists(userDir.resolve(".paused"))) {
-            return null; // scaffold / opted out — same semantics as the Python sweep
-        }
+        JsonNode profile = readProfileJson(userDir, "Indeed");
 
-        Path profileFile = userDir.resolve("profile.json");
-
-        if (!Files.isReadable(profileFile)) {
-
-            appLogger.log("No readable profile.json — skipping Indeed user: " + name);
-
+        if (profile == null) {
             return null;
         }
 
         try {
-
-            JsonNode profile = JSON.readTree(Files.readString(profileFile));
 
             List<String> searchUrls = IndeedSearchUrlBuilder.buildAll(
                     searchUrlBase,
@@ -167,6 +208,50 @@ public class JobhuntUserService {
         }
     }
 
+
+    // ============================================================
+    // PER-USER TARGET (NAUKRI)
+    // ============================================================
+
+    private NaukriUserTarget buildNaukriTarget(Path userDir) {
+
+        String name = userDir.getFileName().toString();
+
+        JsonNode profile = readProfileJson(userDir, "Naukri");
+
+        if (profile == null) {
+            return null;
+        }
+
+        try {
+
+            List<String> searchUrls = NaukriSearchUrlBuilder.buildAll(
+                    naukriSearchUrlBase,
+                    readStringList(profile.get("target_titles")),
+                    readText(profile.get("current_title")),
+                    firstLocation(profile.get("locations")),
+                    naukriJobAgeDays,
+                    readText(profile.get("seniority")));
+
+            if (searchUrls.isEmpty()) {
+
+                appLogger.log("No search title derivable from profile.json — skipping Naukri user: " + name);
+
+                return null;
+            }
+
+            boolean primary = name.equals(primaryUser);
+
+            return new NaukriUserTarget(name, searchUrls, naukriProfileDirFor(name, primary), primary);
+
+        } catch (Exception e) {
+
+            appLogger.logError("Unreadable profile.json — skipping Naukri user: " + name, e);
+
+            return null;
+        }
+    }
+
     /*
      * The primary keeps the configured warm profile; everyone else gets a
      * sibling cookie jar so searches never contaminate each other.
@@ -183,6 +268,94 @@ public class JobhuntUserService {
     private Path exportFileFor(String name) {
 
         return Paths.get(exportDir).resolve(name + ".jsonl");
+    }
+
+    /*
+     * Naukri scrape profiles are dedicated logged-out cookie jars: the
+     * primary keeps the configured Naukri-Scrape-Automation dir, everyone
+     * else gets a sibling dir — never the Brave Default profile, an Indeed
+     * profile, or the upload service's profile (NaukriService holds the
+     * Default dir open for the app's whole lifetime).
+     */
+    private Path naukriProfileDirFor(String name, boolean primary) {
+
+        Path base = Paths.get(naukriScrapeProfileDir);
+
+        if (primary) {
+            return base;
+        }
+
+        return base.resolveSibling(base.getFileName() + "-" + name);
+    }
+
+
+    // ============================================================
+    // SHARED USERS/ SCAN + PROFILE.JSON READER
+    // ============================================================
+
+    /*
+     * The users/ scan shared by every scrape source: one directory per
+     * user, sorted by name for stable order. Null means the dir is missing
+     * or the scan failed (already logged) — the caller returns no targets
+     * without further logging; an empty list means the dir exists but holds
+     * no users.
+     */
+    private List<Path> listUserDirs(String sourceLabel) {
+
+        Path dir = Paths.get(usersDir);
+
+        if (!Files.isDirectory(dir)) {
+
+            appLogger.log(sourceLabel + " users dir not found: " + usersDir);
+
+            return null;
+        }
+
+        try (var userDirs = Files.list(dir)) {
+
+            return userDirs.filter(Files::isDirectory).sorted().toList();
+
+        } catch (IOException | UncheckedIOException e) {
+
+            appLogger.logError("Unable to scan " + sourceLabel + " users dir: " + usersDir, e);
+
+            return null;
+        }
+    }
+
+    /*
+     * The shared profile.json reader behind both sources' discovery:
+     * applies the Python-side user gating (sample is scaffold, .paused opts
+     * a user out — expected states, skipped silently) and parses the
+     * profile. Null = skip this user (reason logged for real problems).
+     */
+    private JsonNode readProfileJson(Path userDir, String sourceLabel) {
+
+        String name = userDir.getFileName().toString();
+
+        if ("sample".equals(name) || Files.exists(userDir.resolve(".paused"))) {
+            return null;
+        }
+
+        Path profileFile = userDir.resolve("profile.json");
+
+        if (!Files.isReadable(profileFile)) {
+
+            appLogger.log("No readable profile.json — skipping " + sourceLabel + " user: " + name);
+
+            return null;
+        }
+
+        try {
+
+            return JSON.readTree(Files.readString(profileFile));
+
+        } catch (Exception e) {
+
+            appLogger.logError("Unreadable profile.json — skipping " + sourceLabel + " user: " + name, e);
+
+            return null;
+        }
     }
 
 

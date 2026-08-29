@@ -1,0 +1,841 @@
+package com.naukri.updater.service;
+
+import com.microsoft.playwright.*;
+import com.microsoft.playwright.options.LoadState;
+import com.microsoft.playwright.options.WaitForSelectorState;
+import com.naukri.updater.model.NaukriUserTarget;
+import com.naukri.updater.util.AppLogger;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
+import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Naukri.com as a second scraped job source (Story 18): per-user sweep over
+ * the profile-derived search URLs and a CARD HARVEST only — opening job
+ * pages, building NaukriJob records and exporting them are Stories 19+.
+ * Mirrors IndeedService's structure: lazy per-user persistent contexts in
+ * dedicated logged-out sibling profile dirs, all target titles swept every
+ * run, the card cap applied per search, one failed/empty search never
+ * starves later titles. A Naukri block/CAPTCHA (NaukriService's markers +
+ * the Indeed verification heuristics) triggers a manual alert + wait and,
+ * when unresolved, a PER-SOURCE cooldown — Indeed's cooldown state is
+ * untouched. Nobody logs in for Naukri scraping, so a login wall skips that
+ * user and the run continues.
+ */
+@Service
+@RequiredArgsConstructor
+public class NaukriScrapeService {
+
+    private final AppLogger appLogger;
+
+    private final JobhuntUserService jobhuntUserService;
+
+
+    // ============================================================
+    // CONFIGURATION
+    // ============================================================
+
+    @Value("${brave.executable.path}")
+    private String braveExecutablePath;
+
+    // Dedicated logged-out scrape profile (never the Brave Default dir, an
+    // Indeed dir, or the upload service's dir). Secondary users get sibling
+    // dirs derived from this one.
+    @Value("${naukri.scrape.brave.user.data.dir}")
+    private String naukriScrapeUserDataDir;
+
+    // Only used to normalize relative card hrefs ("/job-listings-...") into
+    // absolute job URLs; the search URLs themselves come from the builder.
+    @Value("${naukri.search.url.base:https://www.naukri.com}")
+    private String naukriSearchUrlBase;
+
+    // Card cap PER SEARCH (Story 14 semantics), not per user.
+    @Value("${naukri.max.jobs.per.run:10}")
+    private int maxJobsPerRun;
+
+    // Per-source cooldown: a Naukri block pauses ONLY Naukri scraping.
+    @Value("${naukri.scrape.cooldown.minutes:60}")
+    private long scrapeCooldownMinutes;
+
+    // Shared with the upload service — same site, same human resolving it.
+    @Value("${naukri.manual.timeout.seconds:300}")
+    private int manualTimeoutSeconds;
+
+
+    // ============================================================
+    // PLAYWRIGHT
+    // ============================================================
+
+    private Playwright playwright;
+
+    // One persistent context per user, launched lazily on that user's first
+    // scrape — a user with nothing to do never pays for a browser.
+    private final Map<String, BrowserContext> contextsByUser = new LinkedHashMap<>();
+
+
+    // ============================================================
+    // PROCESS STATE
+    // ============================================================
+
+    private final AtomicBoolean processing = new AtomicBoolean(false);
+
+    // Job ids already harvested this app session (across searches and
+    // users) so a card surfaced by two titles is logged once. File-level
+    // dedupe arrives with the Story 19 export step.
+    private final Set<String> harvestedJobIds = new LinkedHashSet<>();
+
+
+    // ============================================================
+    // BLOCK/COOLDOWN STATE (per-source, Indeed is unaffected)
+    // ============================================================
+
+    private volatile long blockedUntil = 0L;
+
+
+    // Story 15 pinned selectors: the card wrapper is stable and carries the
+    // canonical data-job-id; the title anchor's href ends in the same id.
+    private static final String CARD_SELECTOR = "div.srp-jobtuple-wrapper";
+
+    private static final String TITLE_LINK_SELECTOR = "a.title";
+
+    private static final Pattern TRAILING_DIGITS = Pattern.compile("(\\d+)$");
+
+
+    // ============================================================
+    // INITIALIZATION
+    // ============================================================
+
+    /*
+     * Validates the environment and starts Playwright only. Browser
+     * contexts launch lazily per user in getContextFor — the multi-user run
+     * must not pay to open every profile up front.
+     */
+    @PostConstruct
+    public void init() {
+
+        try {
+
+            Path executable = Paths.get(braveExecutablePath);
+
+            if (!Files.exists(executable)) {
+                throw new IllegalStateException("Brave executable not found: " + braveExecutablePath);
+            }
+
+            Files.createDirectories(Paths.get(naukriScrapeUserDataDir));
+
+            playwright = Playwright.create();
+
+            appLogger.log("Naukri scrape Playwright started (browsers launch per user on demand).");
+
+        } catch (Exception e) {
+
+            appLogger.logError("Failed to initialize Naukri scrape browser.", e);
+
+            throw new RuntimeException("Unable to initialize Naukri scrape browser", e);
+        }
+    }
+
+
+    // ============================================================
+    // MAIN PROCESS
+    // ============================================================
+
+    public void processJobs() {
+
+        if (isBlockedCooldownActive()) {
+
+            logBlockedCooldown();
+
+            return;
+        }
+
+        if (!processing.compareAndSet(false, true)) {
+
+            appLogger.log("Naukri scrape is already running. Skipping.");
+
+            return;
+        }
+
+        try {
+
+            List<NaukriUserTarget> targets = jobhuntUserService.discoverNaukriTargets();
+
+            if (targets.isEmpty()) {
+
+                appLogger.log("No Naukri users discovered — nothing to scrape.");
+
+                return;
+            }
+
+            appLogger.log("========================================");
+
+            appLogger.log("Starting Naukri scrape for " + targets.size() + " user(s)...");
+
+            for (NaukriUserTarget target : targets) {
+
+                if (isBlockedCooldownActive()) {
+
+                    appLogger.log("Stopping remaining Naukri users because a block was detected.");
+
+                    break;
+                }
+
+                processUser(target);
+            }
+
+        } catch (Exception e) {
+
+            appLogger.logError("Naukri scrape failed.", e);
+
+        } finally {
+
+            processing.set(false);
+
+            appLogger.log("Naukri scrape finished.");
+
+            appLogger.log("========================================");
+        }
+    }
+
+
+    // ============================================================
+    // PER-USER PROCESS
+    // ============================================================
+
+    private void processUser(NaukriUserTarget target) {
+
+        appLogger.log("----------------------------------------");
+
+        appLogger.log("Naukri user: " + target.name() + (target.primary() ? " (primary)" : " (logged out)"));
+
+        try {
+
+            // One lazy per-user context/page shared by every search in the sweep.
+            Page page = getOrCreateNaukriPage(target);
+
+            sweepSearches(target, searchUrl -> processSearch(page, target, searchUrl));
+
+        } catch (Exception e) {
+
+            appLogger.logError("Naukri scrape failed for user: " + target.name(), e);
+        }
+    }
+
+
+    // ============================================================
+    // SEARCH SWEEP (all target titles every run — Story 14 semantics)
+    // ============================================================
+
+    /*
+     * One search step of a user's sweep: navigate, harvest the visible
+     * cards. Injected so the sweep order/stop semantics stay unit-testable
+     * without a browser. Returns whether the user's remaining searches
+     * should run.
+     */
+    @FunctionalInterface
+    interface SearchStep {
+
+        boolean run(String searchUrl);
+    }
+
+    /*
+     * Sweeps every derived search URL for one user. There is deliberately no
+     * shared card budget here — naukri.max.jobs.per.run applies inside each
+     * search, so an earlier title can never starve a later one. The sweep
+     * stops when a search reports the user should not continue (login wall,
+     * unresolved block) or when the per-source cooldown activates mid-sweep.
+     */
+    void sweepSearches(NaukriUserTarget target, SearchStep searchStep) {
+
+        List<String> searchUrls = target.searchUrls();
+
+        for (int i = 0; i < searchUrls.size(); i++) {
+
+            if (isBlockedCooldownActive()) {
+
+                appLogger.log("Stopping remaining Naukri searches for " + target.name()
+                        + " because a block was detected.");
+
+                return;
+            }
+
+            appLogger.log("Opening Naukri search (" + (i + 1) + "/" + searchUrls.size()
+                    + ") for " + target.name() + ": " + searchUrls.get(i));
+
+            if (!searchStep.run(searchUrls.get(i))) {
+
+                return;
+            }
+        }
+    }
+
+
+    // ============================================================
+    // PER-SEARCH PROCESS
+    // ============================================================
+
+    /*
+     * One search URL. Returns false when this user's remaining searches must
+     * be skipped: an unresolved block/CAPTCHA (per-source cooldown activated)
+     * or a login wall (nobody logs in for Naukri). A search with no job
+     * cards (e.g. zero results for one title) or a failed navigation returns
+     * true — later titles still get their turn.
+     */
+    private boolean processSearch(Page page, NaukriUserTarget target, String searchUrl) {
+
+        try {
+
+            page.navigate(searchUrl);
+
+            page.waitForLoadState(LoadState.DOMCONTENTLOADED);
+
+            page.waitForTimeout(2_000);
+
+
+            // ========================================================
+            // BLOCK / CAPTCHA
+            // ========================================================
+
+            if (isBlocked(page)) {
+
+                appLogger.log("Naukri block/CAPTCHA detected on the search page.");
+
+                if (!waitForManualResolution(page)) {
+
+                    activateBlockCooldown();
+
+                    appLogger.log("Block not resolved within timeout. Stopping this run.");
+
+                    return false;
+                }
+
+                appLogger.log("Block resolved. Reloading Naukri search page.");
+
+                page.navigate(searchUrl);
+
+                page.waitForLoadState(LoadState.DOMCONTENTLOADED);
+
+                page.waitForTimeout(2_000);
+            }
+
+
+            // ========================================================
+            // LOGIN (nobody logs in for Naukri — skip the user)
+            // ========================================================
+
+            if (isOnLoginPage(page)) {
+
+                appLogger.log("Naukri login wall — skipping user: " + target.name());
+
+                return false;
+            }
+
+
+            // ========================================================
+            // JOB CARDS
+            // ========================================================
+
+            if (!waitForJobCards(page)) {
+
+                // waitForJobCards activates the cooldown when a block
+                // stopped the cards; otherwise this title simply had none.
+                if (isBlockedCooldownActive()) {
+                    return false;
+                }
+
+                appLogger.log("No Naukri job cards were found for search: " + searchUrl);
+
+                return true;
+            }
+
+
+            harvestCards(page, target);
+
+            return true;
+
+        } catch (Exception e) {
+
+            appLogger.logError("Naukri search failed: " + searchUrl, e);
+
+            return true;
+        }
+    }
+
+
+    // ============================================================
+    // CARD HARVEST (Story 18 scope — collect + log, no page-open yet)
+    // ============================================================
+
+    /*
+     * Collects job ids and URLs from the visible cards of ONE search. Cap
+     * semantics mirror Indeed: naukri.max.jobs.per.run applies to THIS
+     * search, not to the user's whole sweep — every target title gets its
+     * own full budget. Id = the card's canonical data-job-id, falling back
+     * to the title href's trailing digits (Story 15 proved both carry the
+     * same 12-digit id); URL = the title href, normalized absolute.
+     */
+    private void harvestCards(Page page, NaukriUserTarget target) {
+
+        Locator jobCards = page.locator(CARD_SELECTOR);
+
+        int totalCards = jobCards.count();
+
+        int limit = Math.min(totalCards, maxJobsPerRun);
+
+        appLogger.log("Naukri job cards found: " + totalCards);
+
+        appLogger.log("Maximum cards this search: " + limit);
+
+        // Insertion-ordered: duplicates within one search collapse silently.
+        Map<String, String> jobUrlsById = new LinkedHashMap<>();
+
+        for (int i = 0; i < limit; i++) {
+
+            try {
+
+                Locator card = jobCards.nth(i);
+
+                String jobId = readJobId(card);
+
+                if (jobId == null || jobId.isBlank()) {
+                    continue;
+                }
+
+                String url = absoluteUrl(readJobUrl(card));
+
+                jobUrlsById.putIfAbsent(jobId, url);
+
+            } catch (Exception e) {
+
+                appLogger.log("Unable to read Naukri job card index " + i);
+            }
+        }
+
+        appLogger.log("Unique Naukri jobs harvested: " + jobUrlsById.size());
+
+        for (Map.Entry<String, String> job : jobUrlsById.entrySet()) {
+
+            if (harvestedJobIds.contains(job.getKey())) {
+
+                appLogger.log("Already harvested Naukri job: " + job.getKey());
+
+                continue;
+            }
+
+            harvestedJobIds.add(job.getKey());
+
+            appLogger.log("Harvested Naukri job: " + job.getKey() + " -> " + job.getValue());
+        }
+    }
+
+    private String readJobId(Locator card) {
+
+        try {
+
+            String jobId = card.getAttribute("data-job-id");
+
+            if (jobId != null && !jobId.isBlank()) {
+                return jobId.trim();
+            }
+
+        } catch (Exception ignored) {
+        }
+
+        // Fallback (Story 15): the canonical job URL ends in the same id.
+        Matcher trailing = TRAILING_DIGITS.matcher(readJobUrl(card));
+
+        return trailing.find() ? trailing.group(1) : null;
+    }
+
+    private String readJobUrl(Locator card) {
+
+        try {
+
+            Locator title = card.locator(TITLE_LINK_SELECTOR);
+
+            if (title.count() > 0) {
+
+                String href = title.first().getAttribute("href");
+
+                if (href != null && !href.isBlank()) {
+                    return href.trim();
+                }
+            }
+
+        } catch (Exception ignored) {
+        }
+
+        return null;
+    }
+
+    private String absoluteUrl(String href) {
+
+        if (href == null) {
+            return null;
+        }
+
+        if (href.startsWith("http")) {
+            return href;
+        }
+
+        String base = naukriSearchUrlBase == null ? "" : naukriSearchUrlBase.trim();
+
+        while (base.endsWith("/")) {
+            base = base.substring(0, base.length() - 1);
+        }
+
+        return href.startsWith("/") ? base + href : base + "/" + href;
+    }
+
+
+    // ============================================================
+    // PER-USER BROWSER CONTEXT
+    // ============================================================
+
+    private BrowserContext getContextFor(NaukriUserTarget target) {
+
+        BrowserContext existing = contextsByUser.get(target.name());
+
+        if (existing != null) {
+            return existing;
+        }
+
+        try {
+
+            Path userDataDirectory = target.profileDir();
+
+            Files.createDirectories(userDataDirectory);
+
+            appLogger.log("Launching dedicated Brave browser for Naukri user: " + target.name());
+
+            BrowserContext context = playwright.chromium().launchPersistentContext(userDataDirectory, new BrowserType.LaunchPersistentContextOptions().setExecutablePath(Paths.get(braveExecutablePath)).setHeadless(false).setViewportSize(1440, 900).setArgs(List.of("--disable-blink-features=AutomationControlled", "--disable-features=IsolateOrigins,site-per-process", "--no-default-browser-check", "--no-first-run", "--disable-popup-blocking")));
+
+            context.addInitScript("Object.defineProperty(navigator, 'webdriver', {get: () => undefined});");
+
+            contextsByUser.put(target.name(), context);
+
+            appLogger.log("Naukri Brave browser started for user: " + target.name());
+
+            return context;
+
+        } catch (Exception e) {
+
+            throw new IllegalStateException("Unable to launch Naukri browser for user " + target.name(), e);
+        }
+    }
+
+
+    // ============================================================
+    // GET / CREATE NAUKRI PAGE
+    // ============================================================
+
+    private Page getOrCreateNaukriPage(NaukriUserTarget target) {
+
+        BrowserContext context = getContextFor(target);
+
+        for (Page page : context.pages()) {
+
+            try {
+
+                if (!page.isClosed()) {
+
+                    String url = page.url();
+
+                    if (url != null && url.toLowerCase().contains("naukri")) {
+
+                        return page;
+                    }
+                }
+
+            } catch (Exception ignored) {
+            }
+        }
+
+        return context.newPage();
+    }
+
+
+    // ============================================================
+    // LOGIN DETECTION
+    // ============================================================
+
+    private boolean isOnLoginPage(Page page) {
+
+        try {
+
+            if (page == null || page.isClosed()) {
+                return false;
+            }
+
+            String url = page.url();
+
+            if (url != null && (url.contains("/nlogin/login") || url.contains("/login"))) {
+                return true;
+            }
+
+            Locator password = page.locator("input[type='password']");
+
+            return password.count() > 0 && password.first().isVisible();
+
+        } catch (Exception e) {
+
+            appLogger.logError("Unable to check Naukri login state.", e);
+
+            return false;
+        }
+    }
+
+
+    // ============================================================
+    // BLOCK / CAPTCHA DETECTION
+    // ============================================================
+
+    /*
+     * NaukriService's CAPTCHA markers (the upload flow's proven set) plus
+     * the Indeed verification heuristics (challenge/turnstile URLs,
+     * Cloudflare frames, body-text markers). The Story 15 spike observed
+     * zero anti-bot from a logged-out profile, so this is precautionary —
+     * a false negative only means a noisy search, never a crash.
+     */
+    private boolean isBlocked(Page page) {
+
+        try {
+
+            if (page == null || page.isClosed()) {
+                return false;
+            }
+
+            String url = page.url();
+
+            if (url != null) {
+
+                String lowerUrl = url.toLowerCase();
+
+                if (lowerUrl.contains("/challenge") || lowerUrl.contains("turnstile.") || lowerUrl.contains("captcha")) {
+
+                    return true;
+                }
+            }
+
+            if (isVisible(page, "text=Verify you are human")
+                    || isVisible(page, "iframe[src*='captcha']")
+                    || isVisible(page, ".captcha-container")) {
+
+                return true;
+            }
+
+            Locator turnstile = page.locator("iframe[src*='challenges.cloudflare.com'], "
+                    + "iframe[src*='turnstile'], "
+                    + ".cf-turnstile, "
+                    + "#cf-challenge-running");
+
+            if (turnstile.count() > 0) {
+
+                return true;
+            }
+
+            Locator body = page.locator("body");
+
+            if (body.count() == 0) {
+
+                return false;
+            }
+
+            String bodyText = body.innerText();
+
+            if (bodyText == null) {
+
+                return false;
+            }
+
+            String text = bodyText.toLowerCase();
+
+            return text.contains("additional verification required")
+                    || text.contains("verify you are human")
+                    || text.contains("security verification");
+
+        } catch (Exception e) {
+
+            appLogger.logError("Unable to check Naukri block state.", e);
+
+            return false;
+        }
+    }
+
+    private boolean isVisible(Page page, String selector) {
+
+        Locator locator = page.locator(selector);
+
+        return locator.count() > 0 && locator.first().isVisible();
+    }
+
+
+    // ============================================================
+    // MANUAL ALERT + WAIT
+    // ============================================================
+
+    private void triggerManualAlert(String message) {
+
+        java.awt.Toolkit.getDefaultToolkit().beep();
+
+        try {
+
+            Runtime.getRuntime().exec(new String[]{"osascript", "-e", "display notification \"" + message.replace("\"", "\\\"") + "\" with title " + "\"Naukri Scrape Automation\" " + "sound name \"Glass\""});
+
+        } catch (Exception ignored) {
+        }
+    }
+
+    private boolean waitForManualResolution(Page page) {
+
+        triggerManualAlert("Naukri block/CAPTCHA detected — please solve it in the browser window.");
+
+        try {
+
+            for (int i = 0; i < manualTimeoutSeconds / 5; i++) {
+
+                if (!isBlocked(page)) {
+
+                    appLogger.log("Block resolved by user. URL: " + page.url());
+
+                    return true;
+                }
+
+                page.waitForTimeout(5_000);
+            }
+
+        } catch (Exception e) {
+
+            appLogger.logError("Error while waiting for block resolution.", e);
+        }
+
+        return false;
+    }
+
+
+    // ============================================================
+    // PER-SOURCE COOLDOWN
+    // ============================================================
+
+    private void activateBlockCooldown() {
+
+        blockedUntil = System.currentTimeMillis() + scrapeCooldownMinutes * 60_000L;
+
+        appLogger.log("Naukri automation paused for " + scrapeCooldownMinutes
+                + " minutes because a block/CAPTCHA was detected. Indeed automation is unaffected.");
+    }
+
+    private boolean isBlockedCooldownActive() {
+
+        return System.currentTimeMillis() < blockedUntil;
+    }
+
+    private void logBlockedCooldown() {
+
+        long remainingMillis = blockedUntil - System.currentTimeMillis();
+
+        long remainingMinutes = Math.max(1, (remainingMillis + 59_999) / 60_000);
+
+        appLogger.log("Naukri automation is currently paused.");
+
+        appLogger.log("Cooldown remaining: " + remainingMinutes + " minute(s).");
+    }
+
+
+    // ============================================================
+    // WAIT FOR JOB CARDS
+    // ============================================================
+
+    private boolean waitForJobCards(Page page) {
+
+        Locator cards = page.locator(CARD_SELECTOR);
+
+        try {
+
+            cards.first().waitFor(new Locator.WaitForOptions().setState(WaitForSelectorState.VISIBLE).setTimeout(30_000));
+
+            appLogger.log("Naukri job cards loaded.");
+
+            return true;
+
+        } catch (Exception e) {
+
+            if (isBlocked(page)) {
+
+                appLogger.log("Block/CAPTCHA appeared while waiting for Naukri job cards.");
+
+                if (waitForManualResolution(page)) {
+
+                    cards.first().waitFor(new Locator.WaitForOptions().setState(WaitForSelectorState.VISIBLE).setTimeout(30_000));
+
+                    appLogger.log("Naukri job cards loaded after block resolution.");
+
+                    return true;
+                }
+
+                activateBlockCooldown();
+
+                return false;
+            }
+
+            appLogger.logError("Unable to load Naukri job cards.", e);
+
+            return false;
+        }
+    }
+
+
+    // ============================================================
+    // CLEANUP
+    // ============================================================
+
+    @PreDestroy
+    public void cleanup() {
+
+        appLogger.log("Closing Naukri scrape browsers...");
+
+
+        for (Map.Entry<String, BrowserContext> entry : contextsByUser.entrySet()) {
+
+            try {
+
+                entry.getValue().close();
+
+            } catch (Exception e) {
+
+                appLogger.logError("Error closing Naukri BrowserContext for user: " + entry.getKey(), e);
+            }
+        }
+
+        contextsByUser.clear();
+
+
+        try {
+
+            if (playwright != null) {
+                playwright.close();
+            }
+
+        } catch (Exception e) {
+
+            appLogger.logError("Error closing Playwright.", e);
+        }
+
+
+        appLogger.log("Naukri scrape browsers closed.");
+    }
+}
