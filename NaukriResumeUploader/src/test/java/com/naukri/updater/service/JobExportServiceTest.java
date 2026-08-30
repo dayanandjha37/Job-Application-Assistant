@@ -311,6 +311,21 @@ class JobExportServiceTest {
                 LocalDateTime.of(2026, 8, 29, 10, 15));
     }
 
+    private static NaukriJob naukriOldJob(String id, String title) {
+
+        return new NaukriJob(
+                "naukri:" + id,
+                "naukri",
+                "Acme Corp",
+                title,
+                "Bengaluru",
+                "https://www.naukri.com/job-listings-backend-engineer-acme-corp-bengalore-2-to-4-years-" + id,
+                "Full JD text.",
+                null,
+                null,
+                LocalDateTime.of(2026, 8, 27, 9, 0));
+    }
+
     @Test
     void naukriAppendWritesOneJsonLinePerNewJobAndCreatesDirectory() throws Exception {
 
@@ -380,5 +395,53 @@ class JobExportServiceTest {
                 naukriJob("248010900001", "Backend Engineer")));
 
         assertTrue(exportService.readAll().isEmpty());
+    }
+
+    @Test
+    void naukriTypedMergedReadCoversEveryUserFileInTheSubdir() throws Exception {
+
+        Path dir = tempDir.resolve("exports");
+
+        ReflectionTestUtils.setField(exportService, "exportDirPath", dir.toString());
+
+        Path dayanand = dir.resolve("naukri").resolve("dayanand.jsonl");
+
+        Path piyush = dir.resolve("naukri").resolve("piyush.jsonl");
+
+        // dayanand.jsonl sorts before piyush.jsonl; both carry the same
+        // jobId once — the merge dedupe keeps the first occurrence.
+        exportService.append(dayanand, naukriJob("248010900001", "Dayanand Copy"));
+
+        exportService.append(dayanand, naukriOldJob("248010900002", "Dayanand Only"));
+
+        exportService.append(piyush, naukriJob("248010900001", "Piyush Copy"));
+
+        exportService.append(piyush, naukriJob("248010900003", "Piyush Only"));
+
+        List<NaukriJob> jobs = exportService.readAllNaukri();
+
+        assertEquals(3, jobs.size());
+
+        assertEquals("Dayanand Copy", jobs.get(0).title());
+
+        assertEquals("naukri", jobs.get(0).ats());
+
+        // The since filter applies per file before the merge dedupe: the
+        // old dayanand job drops out, piyush's n1 copy loses the dedupe to
+        // dayanand's earlier file — n1 (dayanand's copy) + n3 remain.
+        List<NaukriJob> sinceJobs = exportService.readNaukriSince(LocalDateTime.of(2026, 8, 29, 0, 0));
+
+        assertEquals(2, sinceJobs.size());
+
+        assertEquals("Dayanand Copy", sinceJobs.get(0).title());
+
+        assertEquals("naukri:248010900003", sinceJobs.get(1).jobId());
+
+        // Missing export dir (or missing naukri/ subdir) reads as empty,
+        // never throws — the /api/naukri/jobs empty-array contract.
+        ReflectionTestUtils.setField(exportService, "exportDirPath",
+                tempDir.resolve("nowhere").toString());
+
+        assertTrue(exportService.readAllNaukri().isEmpty());
     }
 }

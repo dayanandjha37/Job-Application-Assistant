@@ -1,6 +1,7 @@
 package com.naukri.updater.service;
 
 import com.naukri.updater.model.IndeedJob;
+import com.naukri.updater.model.NaukriJob;
 import com.naukri.updater.model.ScrapedJob;
 import com.naukri.updater.util.AppLogger;
 import lombok.RequiredArgsConstructor;
@@ -34,8 +35,8 @@ import java.util.Set;
  * is all the Naukri flow needs (&lt;exportDir&gt;/naukri/&lt;user&gt;.jsonl).
  * The legacy single-file fallback and the merged read-back are Indeed's
  * surface: they stay typed to IndeedJob and scan the export dir
- * NON-recursively, so the naukri/ subdir stays out of them until a story
- * deliberately extends it.
+ * NON-recursively, so the naukri/ subdir stays out of them (the Naukri
+ * counterpart read below scans exactly that subdir, typed to NaukriJob).
  */
 @Service
 @RequiredArgsConstructor
@@ -161,6 +162,76 @@ public class JobExportService {
         }
 
         return List.copyOf(jobsByJobId.values());
+    }
+
+
+    // ============================================================
+    // READ BACK (Naukri — <exportDir>/naukri/*.jsonl, Story 21)
+    // ============================================================
+
+    /*
+     * Every scraped Naukri job across all per-user files in the naukri/
+     * subdir of the export dir, deduped by jobId (first occurrence wins),
+     * stable file order. Missing dir or malformed lines are skipped, never
+     * fatal — the same contract as the Indeed merged reads, which stay
+     * untouched and still ignore this subdir. Backs the /api/naukri/jobs
+     * inspection endpoint.
+     */
+    public List<NaukriJob> readAllNaukri() {
+
+        return readNaukriSince(null);
+    }
+
+    /*
+     * Naukri jobs scraped at or after the given time (null = no filter).
+     * Jobs with a null scrapedAt never match a filter.
+     */
+    public List<NaukriJob> readNaukriSince(LocalDateTime since) {
+
+        LinkedHashMap<String, NaukriJob> jobsByJobId = new LinkedHashMap<>();
+
+        for (Path file : naukriExportFiles()) {
+
+            for (NaukriJob job : readFile(file, NaukriJob.class, since)) {
+
+                jobsByJobId.putIfAbsent(job.jobId(), job);
+            }
+        }
+
+        return List.copyOf(jobsByJobId.values());
+    }
+
+    /*
+     * Every *.jsonl directly in <exportDir>/naukri, sorted by file name so
+     * the merged order is stable. Empty when the export dir or its naukri/
+     * subdir is absent or the export dir is not configured.
+     */
+    private List<Path> naukriExportFiles() {
+
+        List<Path> files = new ArrayList<>();
+
+        if (exportDirPath == null || exportDirPath.isBlank()) {
+            return files;
+        }
+
+        Path naukriDir = Paths.get(exportDirPath).resolve("naukri");
+
+        if (!Files.isDirectory(naukriDir)) {
+            return files;
+        }
+
+        try (var stream = Files.list(naukriDir)) {
+
+            stream.filter(file -> file.getFileName().toString().endsWith(".jsonl"))
+                    .sorted()
+                    .forEach(files::add);
+
+        } catch (IOException e) {
+
+            appLogger.logError("Unable to list Naukri export dir: " + naukriDir, e);
+        }
+
+        return files;
     }
 
 
