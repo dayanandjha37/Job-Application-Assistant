@@ -121,13 +121,15 @@ public class JobhuntUserService {
      * users/ scan and profile.json fields, but the Naukri URL recipe
      * (NaukriSearchUrlBuilder) and dedicated logged-out scrape profiles.
      * Empty when the users dir is not configured/missing, yields no valid
-     * users, or the Naukri scrape profile dir is not configured — the caller
+     * users, the Naukri scrape profile dir is not configured, or the export
+     * dir is blank (Naukri exports derive from it, Story 19) — the caller
      * then has nothing to scrape (no legacy fallback exists for Naukri).
      */
     public List<NaukriUserTarget> discoverNaukriTargets() {
 
         if (usersDir == null || usersDir.isBlank()
-                || naukriScrapeProfileDir == null || naukriScrapeProfileDir.isBlank()) {
+                || naukriScrapeProfileDir == null || naukriScrapeProfileDir.isBlank()
+                || exportDir == null || exportDir.isBlank()) {
             return List.of();
         }
 
@@ -242,7 +244,7 @@ public class JobhuntUserService {
 
             boolean primary = name.equals(primaryUser);
 
-            return new NaukriUserTarget(name, searchUrls, naukriProfileDirFor(name, primary), primary);
+            return new NaukriUserTarget(name, searchUrls, naukriProfileDirFor(name, primary), naukriExportFileFor(name), primary);
 
         } catch (Exception e) {
 
@@ -286,6 +288,16 @@ public class JobhuntUserService {
         }
 
         return base.resolveSibling(base.getFileName() + "-" + name);
+    }
+
+    /*
+     * Naukri exports live in the SAME private data repo as Indeed's, under a
+     * naukri/ subdir (Story 16 decision): <exportDir>/naukri/<user>.jsonl.
+     * The dir is created on demand by the export service.
+     */
+    private Path naukriExportFileFor(String name) {
+
+        return Paths.get(exportDir).resolve("naukri").resolve(name + ".jsonl");
     }
 
 

@@ -249,6 +249,10 @@ class JobhuntUserServiceTest {
         // The primary keeps the configured dedicated scrape profile.
         assertEquals(naukriProfileDir, primary.profileDir());
 
+        // Story 19: per-user export file inside the shared private data
+        // repo, under the naukri/ subdir (same dir for every user).
+        assertEquals(exportDir.resolve("naukri").resolve("dayanand.jsonl"), primary.exportFile());
+
         NaukriUserTarget secondary = targets.get(1);
 
         assertEquals("piyush", secondary.name());
@@ -261,6 +265,8 @@ class JobhuntUserServiceTest {
         assertEquals(
                 naukriProfileDir.resolveSibling("Naukri-Scrape-Automation-piyush"),
                 secondary.profileDir());
+
+        assertEquals(exportDir.resolve("naukri").resolve("piyush.jsonl"), secondary.exportFile());
     }
 
     @Test
@@ -291,6 +297,25 @@ class JobhuntUserServiceTest {
 
         // Indeed discovery does not depend on the Naukri scrape profile.
         assertEquals(1, userService.discoverTargets().size());
+    }
+
+    @Test
+    void blankExportDirDisablesNaukriDiscoveryToo() throws IOException {
+
+        enableNaukriDiscovery();
+
+        createUser("dayanand", profile("Software Developer", "Bengaluru", "mid"));
+
+        // Naukri export files derive from the shared export dir (Story 19),
+        // so a blank dir means there is nowhere to export — nothing to scrape.
+        ReflectionTestUtils.setField(userService, "exportDir", "");
+
+        assertTrue(userService.discoverNaukriTargets().isEmpty());
+
+        // Restored, the same profile.json yields a target again.
+        ReflectionTestUtils.setField(userService, "exportDir", exportDir.toString());
+
+        assertEquals(1, userService.discoverNaukriTargets().size());
     }
 
 

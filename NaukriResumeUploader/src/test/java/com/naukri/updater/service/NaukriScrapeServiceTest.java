@@ -51,6 +51,7 @@ class NaukriScrapeServiceTest {
 
         scrapeService = new NaukriScrapeService(
                 appLogger,
+                new JobExportService(appLogger),
                 new JobhuntUserService(appLogger));
     }
 
@@ -60,6 +61,7 @@ class NaukriScrapeServiceTest {
                 "dayanand",
                 searchUrls,
                 Path.of("naukri-profile"),
+                Path.of("naukri-export.jsonl"),
                 true);
     }
 

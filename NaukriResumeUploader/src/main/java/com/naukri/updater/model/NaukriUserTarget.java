@@ -19,6 +19,10 @@ import java.util.List;
  *                    logs in for Naukri scraping, so unlike Indeed there is
  *                    no warm primary session — the flag only drives scan
  *                    order and which dir is the configured base.
+ * @param exportFile  per-user JSONL the scraped NaukriJobs are appended to:
+ *                    &lt;exportDir&gt;/naukri/&lt;user&gt;.jsonl — the same
+ *                    private data repo as Indeed's files, under a naukri/
+ *                    subdir (Story 16 decision)
  * @param primary     the configured primary user (runs first); carries no
  *                    login semantics on Naukri
  */
@@ -26,5 +30,6 @@ public record NaukriUserTarget(
         String name,
         List<String> searchUrls,
         Path profileDir,
+        Path exportFile,
         boolean primary) {
 }

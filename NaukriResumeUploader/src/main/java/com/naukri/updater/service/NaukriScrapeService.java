@@ -3,6 +3,7 @@ package com.naukri.updater.service;
 import com.microsoft.playwright.*;
 import com.microsoft.playwright.options.LoadState;
 import com.microsoft.playwright.options.WaitForSelectorState;
+import com.naukri.updater.model.NaukriJob;
 import com.naukri.updater.model.NaukriUserTarget;
 import com.naukri.updater.util.AppLogger;
 import jakarta.annotation.PostConstruct;
@@ -14,6 +15,7 @@ import org.springframework.stereotype.Service;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -24,9 +26,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Naukri.com as a second scraped job source (Story 18): per-user sweep over
- * the profile-derived search URLs and a CARD HARVEST only — opening job
- * pages, building NaukriJob records and exporting them are Stories 19+.
+ * Naukri.com as a second scraped job source (Stories 18-19): per-user sweep
+ * over the profile-derived search URLs, card harvest, then JD page
+ * extraction into NaukriJob records exported per user via JobExportService.
  * Mirrors IndeedService's structure: lazy per-user persistent contexts in
  * dedicated logged-out sibling profile dirs, all target titles swept every
  * run, the card cap applied per search, one failed/empty search never
@@ -41,6 +43,8 @@ import java.util.regex.Pattern;
 public class NaukriScrapeService {
 
     private final AppLogger appLogger;
+
+    private final JobExportService jobExportService;
 
     private final JobhuntUserService jobhuntUserService;
 
@@ -93,9 +97,10 @@ public class NaukriScrapeService {
 
     private final AtomicBoolean processing = new AtomicBoolean(false);
 
-    // Job ids already harvested this app session (across searches and
-    // users) so a card surfaced by two titles is logged once. File-level
-    // dedupe arrives with the Story 19 export step.
+    // Job ids already handled this app session (across searches and users):
+    // a card surfaced by two titles has its JD page opened at most once.
+    // File-level dedupe (isExported) additionally skips ids exported by any
+    // earlier app session — both checks run BEFORE a page is opened.
     private final Set<String> harvestedJobIds = new LinkedHashSet<>();
 
 
@@ -113,6 +118,43 @@ public class NaukriScrapeService {
     private static final String TITLE_LINK_SELECTOR = "a.title";
 
     private static final Pattern TRAILING_DIGITS = Pattern.compile("(\\d+)$");
+
+
+    // ============================================================
+    // JD PAGE ANCHORS (Story 15 spike — hashed-class rule)
+    // ============================================================
+
+    /*
+     * Naukri classes are styles_<semantic-segment>__<hash>: the semantic
+     * segment is stable, so ONLY substring [class*='<semantic-segment>']
+     * selectors are used below — never a full hashed class. Selector drift
+     * degrades to null (extras) or a skipped job (description), never a
+     * crashed run. If the job-desc segment ever drifts, the durable recipe
+     * from Story 15 is the structural walk: the class-less h2 whose text
+     * starts "Job description" -> its parent section holds the full JD.
+     */
+    private static final String DESCRIPTION_SECTION_SELECTOR = "section[class*='job-desc']";
+
+    private static final String TITLE_SELECTOR = "h1[title]";
+
+    private static final String COMPANY_SELECTOR = "div[class*='jd-header-comp-name'] a";
+
+    private static final String LOCATION_SELECTOR = "div[class*='jhc__loc'] span";
+
+    private static final String SALARY_SELECTOR = "div[class*='jhc__salary'] span";
+
+    private static final String DEFAULT_TITLE = "Naukri Job";
+
+    /*
+     * The Indeed salary text pattern, reused verbatim (Story 19): Naukri's
+     * jhc__salary span also renders "Not Disclosed", which fails the pattern
+     * and degrades to null like any other non-salary text.
+     */
+    private static final Pattern SALARY_TEXT_PATTERN = Pattern.compile(
+            "(?i)(₹|\\$|£|€|rs\\.?\\s|lpa|lakh|lac|crore|"
+                    + "per\\s+(month|year|annum|hour)|"
+                    + "an?\\s+(month|year|week|day|hour)\\b|"
+                    + "/\\s*(month|year|hr|hour|mo|yr))");
 
 
     // ============================================================
@@ -363,7 +405,10 @@ public class NaukriScrapeService {
             }
 
 
-            harvestCards(page, target);
+            Map<String, String> jobUrlsById = harvestCards(page);
+
+            processHarvestedJobs(target, jobUrlsById,
+                    (jobId, jobUrl) -> processSingleJob(page, target, jobId, jobUrl));
 
             return true;
 
@@ -377,7 +422,409 @@ public class NaukriScrapeService {
 
 
     // ============================================================
-    // CARD HARVEST (Story 18 scope — collect + log, no page-open yet)
+    // HARVESTED JOBS (Story 19 — dedupe, then open + extract + export)
+    // ============================================================
+
+    /*
+     * One job step of a search's harvest: open the JD page, extract the
+     * NaukriJob, export it. Injected so the dedupe/stop semantics stay
+     * unit-testable without a browser (same seam idea as SearchStep).
+     * Returns whether this search's remaining jobs should run.
+     */
+    @FunctionalInterface
+    interface JobStep {
+
+        boolean run(String jobId, String jobUrl);
+    }
+
+    /*
+     * Walks one search's harvested jobs. BOTH dedupe layers run BEFORE a
+     * page is opened: the in-session harvested set (a card surfaced by two
+     * titles is opened once) and the per-file export check (naukri:<id>
+     * against <exportDir>/naukri/<user>.jsonl — jobs exported by earlier app
+     * sessions are never reopened). A step that skips one job (e.g. missing
+     * description) returns true and the next job is processed; a step that
+     * reports a stop (unresolved block) ends this search's loop.
+     */
+    void processHarvestedJobs(NaukriUserTarget target, Map<String, String> jobUrlsById, JobStep jobStep) {
+
+        for (Map.Entry<String, String> job : jobUrlsById.entrySet()) {
+
+            if (isBlockedCooldownActive()) {
+
+                appLogger.log("Stopping remaining Naukri jobs because a block was detected.");
+
+                return;
+            }
+
+            String jobId = job.getKey();
+
+            if (harvestedJobIds.contains(jobId)) {
+
+                appLogger.log("Already harvested Naukri job: " + jobId);
+
+                continue;
+            }
+
+            if (jobExportService.isExported(target.exportFile(), "naukri:" + jobId)) {
+
+                appLogger.log("Already exported Naukri job: " + jobId);
+
+                continue;
+            }
+
+            if (job.getValue() == null || job.getValue().isBlank()) {
+
+                appLogger.log("No URL for Naukri job — skipping: " + jobId);
+
+                harvestedJobIds.add(jobId);
+
+                continue;
+            }
+
+            try {
+
+                if (jobStep.run(jobId, job.getValue())) {
+
+                    harvestedJobIds.add(jobId);
+
+                } else {
+
+                    return;
+                }
+
+            } catch (Exception e) {
+
+                appLogger.logError("Naukri job failed: " + jobId, e);
+            }
+        }
+    }
+
+
+    // ============================================================
+    // PROCESS SINGLE JOB (open the JD page)
+    // ============================================================
+
+    /*
+     * Opens one harvested job URL and extracts + exports the NaukriJob.
+     * Returns false when this search's remaining jobs must be skipped
+     * (unresolved block/CAPTCHA -> per-source cooldown). A missing/empty
+     * description skips ONLY this job — the return stays true so later jobs
+     * are unaffected. Company/location/salary degrade to null inside the
+     * extractor and never fail the job.
+     */
+    boolean processSingleJob(Page page, NaukriUserTarget target, String jobId, String jobUrl) {
+
+        appLogger.log("----------------------------------------");
+
+        appLogger.log("Processing Naukri job: " + jobId);
+
+        appLogger.log("Opening Naukri job: " + jobUrl);
+
+        try {
+
+            page.navigate(jobUrl);
+
+            page.waitForLoadState(LoadState.DOMCONTENTLOADED);
+
+            page.waitForTimeout(1_500);
+
+
+            // ========================================================
+            // BLOCK / CAPTCHA
+            // ========================================================
+
+            if (isBlocked(page)) {
+
+                appLogger.log("Naukri block/CAPTCHA detected on the job page.");
+
+                if (!waitForManualResolution(page)) {
+
+                    activateBlockCooldown();
+
+                    appLogger.log("Block not resolved within timeout. Stopping this run.");
+
+                    return false;
+                }
+            }
+
+
+            // ========================================================
+            // JOB DESCRIPTION (required — missing means skip this job)
+            // ========================================================
+
+            Locator descriptionSection = page.locator(DESCRIPTION_SECTION_SELECTOR);
+
+            try {
+
+                descriptionSection.first().waitFor(new Locator.WaitForOptions().setState(WaitForSelectorState.VISIBLE).setTimeout(20_000));
+
+            } catch (Exception e) {
+
+                if (isBlocked(page)) {
+
+                    appLogger.log("Block/CAPTCHA appeared while waiting for the Naukri job description.");
+
+                    if (waitForManualResolution(page)) {
+
+                        descriptionSection.first().waitFor(new Locator.WaitForOptions().setState(WaitForSelectorState.VISIBLE).setTimeout(20_000));
+
+                    } else {
+
+                        activateBlockCooldown();
+
+                        return false;
+                    }
+
+                } else {
+
+                    appLogger.log("Naukri job description not found. Skipping " + jobId);
+
+                    return true;
+                }
+            }
+
+
+            NaukriJob job = extractNaukriJob(page, jobId, jobUrl);
+
+            if (job.description() == null || job.description().isBlank()) {
+
+                appLogger.log("Naukri job description is empty. Skipping " + jobId);
+
+                return true;
+            }
+
+            logJobDetails(job);
+
+            jobExportService.append(target.exportFile(), job);
+
+            return true;
+
+        } catch (Exception e) {
+
+            appLogger.logError("Naukri job page failed: " + jobId, e);
+
+            return true;
+        }
+    }
+
+
+    // ============================================================
+    // JD EXTRACTION (Story 15 anchors)
+    // ============================================================
+
+    /*
+     * Builds the full scrape record for the currently open job page
+     * (mirrors IndeedService.extractJobDetails). description comes from the
+     * Story 15 JD section with its leading heading line stripped; title from
+     * the h1[title] attribute (defaulting rather than failing);
+     * company/location/salary are best-effort — a missing extra degrades to
+     * null, never fails the job. postedAt stays null (cards show only
+     * relative ages).
+     */
+    NaukriJob extractNaukriJob(Page page, String jobId, String jobUrl) {
+
+        return new NaukriJob(
+                "naukri:" + jobId,
+                "naukri",
+                firstLine(extractFirstVisibleText(page, COMPANY_SELECTOR)),
+                extractJobTitle(page),
+                extractFirstVisibleText(page, LOCATION_SELECTOR),
+                jobUrl,
+                readDescription(page),
+                extractSalary(page),
+                null,
+                LocalDateTime.now());
+    }
+
+    /*
+     * The JD section's innerText starts with the "Job description" heading
+     * line (Story 15) — drop it. Heading-only text means there is no actual
+     * JD, so it degrades to null and the caller skips the job.
+     */
+    private String readDescription(Page page) {
+
+        String text = safeInnerText(page, DESCRIPTION_SECTION_SELECTOR);
+
+        if (text == null) {
+            return null;
+        }
+
+        String trimmed = text.strip();
+
+        if (trimmed.isBlank()) {
+            return null;
+        }
+
+        if (trimmed.toLowerCase(java.util.Locale.ROOT).startsWith("job description")) {
+
+            int newline = trimmed.indexOf('\n');
+
+            if (newline < 0) {
+                return null;
+            }
+
+            String body = trimmed.substring(newline + 1).strip();
+
+            return body.isBlank() ? null : body;
+        }
+
+        return trimmed;
+    }
+
+    /*
+     * h1[title] is the pinned anchor (Story 15): the title attribute first,
+     * then the h1's own text. Any failure defaults the title instead of
+     * failing the job.
+     */
+    private String extractJobTitle(Page page) {
+
+        try {
+
+            Locator heading = page.locator(TITLE_SELECTOR);
+
+            if (heading.count() > 0 && heading.first().isVisible()) {
+
+                String title = heading.first().getAttribute("title");
+
+                if (title == null || title.isBlank()) {
+                    title = heading.first().innerText();
+                }
+
+                if (title != null && !title.isBlank()) {
+                    return title.trim();
+                }
+            }
+
+        } catch (Exception ignored) {
+        }
+
+        try {
+
+            Locator heading = page.locator("h1");
+
+            if (heading.count() > 0) {
+
+                String title = heading.first().innerText();
+
+                if (title != null && !title.isBlank()) {
+                    return title.trim();
+                }
+            }
+
+        } catch (Exception ignored) {
+        }
+
+        return DEFAULT_TITLE;
+    }
+
+    /*
+     * JD header salary span (Story 15). "Not Disclosed" and any other
+     * non-salary text fail the salary pattern and degrade to null.
+     */
+    private String extractSalary(Page page) {
+
+        String text = extractFirstVisibleText(page, SALARY_SELECTOR);
+
+        if (text == null) {
+            return null;
+        }
+
+        return SALARY_TEXT_PATTERN.matcher(text).find() ? text : null;
+    }
+
+    private String extractFirstVisibleText(Page page, String... selectors) {
+
+        for (String selector : selectors) {
+
+            try {
+
+                Locator locator = page.locator(selector);
+
+                if (locator.count() > 0 && locator.first().isVisible()) {
+
+                    String text = locator.first().innerText();
+
+                    if (text != null && !text.isBlank()) {
+                        return text.trim();
+                    }
+                }
+
+            } catch (Exception ignored) {
+            }
+        }
+
+        return null;
+    }
+
+    private String safeInnerText(Page page, String selector) {
+
+        try {
+
+            Locator locator = page.locator(selector);
+
+            if (locator.count() > 0) {
+
+                String text = locator.first().innerText();
+
+                if (text != null && !text.isBlank()) {
+                    return text.trim();
+                }
+            }
+
+        } catch (Exception ignored) {
+        }
+
+        return null;
+    }
+
+    /*
+     * Container nodes like the company anchor can carry extra lines (rating,
+     * reviews); the first line is the value we want (Indeed precedent).
+     */
+    private String firstLine(String value) {
+
+        if (value == null) {
+            return null;
+        }
+
+        String[] lines = value.split("\\R");
+
+        String first = lines.length > 0 ? lines[0].trim() : "";
+
+        return first.isBlank() ? null : first;
+    }
+
+
+    // ============================================================
+    // LOG JOB DETAILS
+    // ============================================================
+
+    private void logJobDetails(NaukriJob job) {
+
+        appLogger.log("Scraped Naukri job: " + job.jobId());
+
+        appLogger.log("Title: " + job.title());
+
+        appLogger.log("Company: " + job.company());
+
+        appLogger.log("Location: " + job.location());
+
+        appLogger.log("Salary: " + job.salary());
+
+        appLogger.log("URL: " + job.url());
+
+        String description = job.description() == null ? "" : job.description();
+
+        appLogger.log("Description length: " + description.length());
+
+        appLogger.log("Description preview: "
+                + description.substring(0, Math.min(300, description.length())).replaceAll("\\s+", " "));
+    }
+
+
+    // ============================================================
+    // CARD HARVEST (Story 18 — collect ids + URLs, cap per search)
     // ============================================================
 
     /*
@@ -386,9 +833,11 @@ public class NaukriScrapeService {
      * search, not to the user's whole sweep — every target title gets its
      * own full budget. Id = the card's canonical data-job-id, falling back
      * to the title href's trailing digits (Story 15 proved both carry the
-     * same 12-digit id); URL = the title href, normalized absolute.
+     * same 12-digit id); URL = the title href, normalized absolute. The map
+     * (insertion-ordered, duplicates within one search collapsed) feeds
+     * processHarvestedJobs, which dedupes and opens each JD page (Story 19).
      */
-    private void harvestCards(Page page, NaukriUserTarget target) {
+    private Map<String, String> harvestCards(Page page) {
 
         Locator jobCards = page.locator(CARD_SELECTOR);
 
@@ -400,7 +849,6 @@ public class NaukriScrapeService {
 
         appLogger.log("Maximum cards this search: " + limit);
 
-        // Insertion-ordered: duplicates within one search collapse silently.
         Map<String, String> jobUrlsById = new LinkedHashMap<>();
 
         for (int i = 0; i < limit; i++) {
@@ -427,19 +875,7 @@ public class NaukriScrapeService {
 
         appLogger.log("Unique Naukri jobs harvested: " + jobUrlsById.size());
 
-        for (Map.Entry<String, String> job : jobUrlsById.entrySet()) {
-
-            if (harvestedJobIds.contains(job.getKey())) {
-
-                appLogger.log("Already harvested Naukri job: " + job.getKey());
-
-                continue;
-            }
-
-            harvestedJobIds.add(job.getKey());
-
-            appLogger.log("Harvested Naukri job: " + job.getKey() + " -> " + job.getValue());
-        }
+        return jobUrlsById;
     }
 
     private String readJobId(Locator card) {
