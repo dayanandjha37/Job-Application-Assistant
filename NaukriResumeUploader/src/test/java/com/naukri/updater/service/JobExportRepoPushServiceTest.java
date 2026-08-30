@@ -23,8 +23,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * the live clone uses, without any network. The never-fatal contract is
  * pinned by a broken remote: the commit stays local, the push failure is
  * logged, and commitAndPush() returns normally.
+ * <p>
+ * Story 20: staging is recursive, so root-level Indeed *.jsonl and the
+ * naukri/ subdir are covered — proven by a mixed root + subdir commit/push,
+ * and by source-isolated runs committing only their own changed files.
  */
-class IndeedRepoPushServiceTest {
+class JobExportRepoPushServiceTest {
 
     @TempDir
     Path tempDir;
@@ -37,7 +41,7 @@ class IndeedRepoPushServiceTest {
 
     private Path bareRemote;
 
-    private IndeedRepoPushService pushService;
+    private JobExportRepoPushService pushService;
 
     @BeforeEach
     void setUp() throws IOException {
@@ -54,7 +58,7 @@ class IndeedRepoPushServiceTest {
 
         Files.createDirectories(repoDir);
 
-        pushService = new IndeedRepoPushService(appLogger);
+        pushService = new JobExportRepoPushService(appLogger);
 
         ReflectionTestUtils.setField(pushService, "exportDir", repoDir.toString());
         ReflectionTestUtils.setField(pushService, "pushEnabled", true);
@@ -78,16 +82,22 @@ class IndeedRepoPushServiceTest {
 
         runIn(repoDir, "git", "init", "-b", "main");
 
-        runIn(repoDir, "git", "config", "user.name", "Indeed Scrape Test");
+        runIn(repoDir, "git", "config", "user.name", "Job Export Push Test");
 
-        runIn(repoDir, "git", "config", "user.email", "indeed-scrape-test@example.com");
+        runIn(repoDir, "git", "config", "user.email", "job-export-push-test@example.com");
 
         runIn(repoDir, "git", "remote", "add", "origin", bareRemote.toString());
     }
 
-    private void writeExport(String fileName, String jobId) throws IOException {
+    // relativeName may be a root-level file or a subdir path like
+    // "naukri/<user>.jsonl" — the parent dir is created on demand.
+    private void writeExport(String relativeName, String jobId) throws IOException {
 
-        Files.writeString(repoDir.resolve(fileName),
+        Path file = repoDir.resolve(relativeName);
+
+        Files.createDirectories(file.getParent());
+
+        Files.writeString(file,
                 "{\"jobId\": \"" + jobId + "\", \"title\": \"Backend Engineer\"}\n",
                 StandardCharsets.UTF_8);
     }
@@ -123,6 +133,11 @@ class IndeedRepoPushServiceTest {
         return Long.parseLong(runIn(repoDir, "git", "rev-list", "--count", "HEAD"));
     }
 
+    private String lastCommitChangedFiles() throws Exception {
+
+        return runIn(repoDir, "git", "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD");
+    }
+
     private String logFileContents() throws IOException {
 
         return Files.readString(logFile);
@@ -154,9 +169,9 @@ class IndeedRepoPushServiceTest {
 
         String log = logFileContents();
 
-        assertTrue(log.contains("Committed Indeed export changes"));
+        assertTrue(log.contains("Committed job export changes"));
 
-        assertTrue(log.contains("Indeed repo push completed: origin"));
+        assertTrue(log.contains("Job export repo push completed: origin"));
     }
 
     @Test
@@ -182,9 +197,72 @@ class IndeedRepoPushServiceTest {
 
         String log = logFileContents();
 
-        assertTrue(log.contains("No Indeed export changes to commit."));
+        assertTrue(log.contains("No job export changes to commit."));
 
-        assertFalse(log.contains("Indeed repo push failed"));
+        assertFalse(log.contains("Job export repo push failed"));
+    }
+
+    @Test
+    void subdirJsonlFilesAreCommittedAndPushedWithRootFiles() throws Exception {
+
+        initBareRemote();
+
+        initCloneWithRemote();
+
+        writeExport("dayanand.jsonl", "indeed:jk1");
+        writeExport("naukri/dayanand.jsonl", "naukri:n1");
+        writeExport("naukri/piyush.jsonl", "naukri:n2");
+
+        pushService.commitAndPush();
+
+        assertEquals(1, localCommitCount(), "root + subdir files must land in ONE commit");
+
+        assertEquals(localHead(), remoteHead(), "the bare remote must hold the pushed commit");
+
+        assertEquals("dayanand.jsonl\nnaukri/dayanand.jsonl\nnaukri/piyush.jsonl",
+                runIn(bareRemote, "git", "ls-tree", "-r", "--name-only", "HEAD"),
+                "the recursive walk must stage root AND naukri/ files");
+
+        String log = logFileContents();
+
+        assertTrue(log.contains("Committed job export changes"));
+
+        assertTrue(log.contains("Job export repo push completed: origin"));
+    }
+
+    @Test
+    void indeedOnlyChangesCommitNoNaukriFileAndViceVersa() throws Exception {
+
+        initBareRemote();
+
+        initCloneWithRemote();
+
+        writeExport("dayanand.jsonl", "indeed:jk1");
+        writeExport("naukri/dayanand.jsonl", "naukri:n1");
+
+        pushService.commitAndPush();
+
+        // Indeed-only change: the new commit must touch no naukri/ file.
+        writeExport("dayanand.jsonl", "indeed:jk2");
+
+        pushService.commitAndPush();
+
+        assertEquals(2, localCommitCount());
+
+        assertEquals("dayanand.jsonl", lastCommitChangedFiles(),
+                "an Indeed-only change must not stage naukri/ files");
+
+        // Naukri-only change: the new commit must touch no root-level file.
+        writeExport("naukri/dayanand.jsonl", "naukri:n2");
+
+        pushService.commitAndPush();
+
+        assertEquals(3, localCommitCount());
+
+        assertEquals("naukri/dayanand.jsonl", lastCommitChangedFiles(),
+                "a Naukri-only change must not stage root-level files");
+
+        assertEquals(localHead(), remoteHead());
     }
 
     @Test
@@ -216,9 +294,9 @@ class IndeedRepoPushServiceTest {
 
         String log = logFileContents();
 
-        assertTrue(log.contains("Indeed repo push failed"), "push failure must be logged");
+        assertTrue(log.contains("Job export repo push failed"), "push failure must be logged");
 
-        assertTrue(log.contains("Committed Indeed export changes"));
+        assertTrue(log.contains("Committed job export changes"));
     }
 
     @Test
@@ -235,7 +313,7 @@ class IndeedRepoPushServiceTest {
         assertEquals("0", runIn(repoDir, "git", "rev-list", "--all", "--count"),
                 "no commit may exist while disabled");
 
-        assertTrue(logFileContents().contains("Indeed repo push is disabled."));
+        assertTrue(logFileContents().contains("Job export repo push is disabled."));
     }
 
     @Test
@@ -254,7 +332,7 @@ class IndeedRepoPushServiceTest {
 
         pushService.commitAndPush();
 
-        assertTrue(logFileContents().contains("Indeed repo push failed"));
+        assertTrue(logFileContents().contains("Job export repo push failed"));
 
         // Remote gets fixed between runs; nothing new to commit, but the
         // stranded local commit must still reach it.

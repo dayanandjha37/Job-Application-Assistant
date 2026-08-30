@@ -52,7 +52,8 @@ class NaukriScrapeServiceTest {
         scrapeService = new NaukriScrapeService(
                 appLogger,
                 new JobExportService(appLogger),
-                new JobhuntUserService(appLogger));
+                new JobhuntUserService(appLogger),
+                new JobExportRepoPushService(appLogger));
     }
 
     private static NaukriUserTarget target(List<String> searchUrls) {
@@ -195,7 +196,7 @@ class NaukriScrapeServiceTest {
                 appLogger,
                 new JobExportService(appLogger),
                 new JobhuntUserService(appLogger),
-                new IndeedRepoPushService(appLogger));
+                new JobExportRepoPushService(appLogger));
 
         // --- Naukri cooldown active -> Naukri pauses, Indeed proceeds ---
 

@@ -48,6 +48,10 @@ public class NaukriScrapeService {
 
     private final JobhuntUserService jobhuntUserService;
 
+    // Story 20: the shared, source-neutral repo push (recursive staging
+    // covers the naukri/ subdir of the private indeed-jobs clone).
+    private final JobExportRepoPushService repoPushService;
+
 
     // ============================================================
     // CONFIGURATION
@@ -244,6 +248,13 @@ public class NaukriScrapeService {
             appLogger.logError("Naukri scrape failed.", e);
 
         } finally {
+
+            // Push the run's exported naukri/*.jsonl to the private
+            // indeed-jobs repo (Story 20). Best effort by contract: failures
+            // are logged inside the service and never propagate into the
+            // scrape run's outcome. Runs before the flag clears so a
+            // concurrent trigger cannot interleave.
+            repoPushService.commitAndPush();
 
             processing.set(false);
 

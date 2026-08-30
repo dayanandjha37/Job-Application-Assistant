@@ -34,7 +34,7 @@ public class IndeedService {
 
     private final JobhuntUserService jobhuntUserService;
 
-    private final IndeedRepoPushService repoPushService;
+    private final JobExportRepoPushService repoPushService;
 
     // ============================================================
     // CONFIGURATION

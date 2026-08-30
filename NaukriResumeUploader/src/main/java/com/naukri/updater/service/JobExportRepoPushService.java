@@ -18,10 +18,12 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 /**
- * Best-effort commit + push of the per-user *.jsonl exports to the private
- * indeed-jobs data repo, right after each scrape run. The export dir IS a
- * local clone of that repo (SSH remote, so no token or PAT is involved),
- * which is why scrape, commit and push all happen in place.
+ * Best-effort commit + push of the scraped *.jsonl exports to the private
+ * indeed-jobs data repo, right after each scrape run — source-neutral (Story
+ * 20): staging walks the WHOLE clone recursively, so the root-level Indeed
+ * per-user files and the naukri/ subdir land in the same commit. The export
+ * dir IS a local clone of that repo (SSH remote, so no token or PAT is
+ * involved), which is why scrape, commit and push all happen in place.
  * <p>
  * Never fatal by contract: a missing dir, a dir that is not a git clone, a
  * missing git binary, a failed commit/push or a timeout is logged and the
@@ -30,7 +32,7 @@ import java.util.stream.Stream;
  */
 @Service
 @RequiredArgsConstructor
-public class IndeedRepoPushService {
+public class JobExportRepoPushService {
 
     private final AppLogger appLogger;
 
@@ -50,21 +52,21 @@ public class IndeedRepoPushService {
 
 
     // ============================================================
-    // ENTRY POINT (called from IndeedService after each run)
+    // ENTRY POINT (called from each scrape service after its run)
     // ============================================================
 
     public void commitAndPush() {
 
         if (!pushEnabled) {
 
-            appLogger.log("Indeed repo push is disabled.");
+            appLogger.log("Job export repo push is disabled.");
 
             return;
         }
 
         if (exportDir == null || exportDir.isBlank()) {
 
-            appLogger.log("Indeed export dir not configured — skipping repo push.");
+            appLogger.log("Job export dir not configured — skipping repo push.");
 
             return;
         }
@@ -73,14 +75,14 @@ public class IndeedRepoPushService {
 
         if (!Files.isDirectory(dir)) {
 
-            appLogger.log("Indeed export dir not found — skipping repo push: " + exportDir);
+            appLogger.log("Job export dir not found — skipping repo push: " + exportDir);
 
             return;
         }
 
         if (!runGit(dir, "rev-parse", "--is-inside-work-tree").success()) {
 
-            appLogger.log("Indeed export dir is not a git clone — skipping repo push: " + exportDir);
+            appLogger.log("Job export dir is not a git clone — skipping repo push: " + exportDir);
 
             return;
         }
@@ -93,7 +95,7 @@ public class IndeedRepoPushService {
 
         } catch (Exception e) {
 
-            appLogger.logError("Indeed repo push failed — scrape result is unaffected.", e);
+            appLogger.logError("Job export repo push failed — scrape result is unaffected.", e);
         }
     }
 
@@ -108,7 +110,7 @@ public class IndeedRepoPushService {
 
         if (jsonlFiles.isEmpty()) {
 
-            appLogger.log("No *.jsonl Indeed exports to commit.");
+            appLogger.log("No *.jsonl job exports to commit.");
 
             return;
         }
@@ -123,14 +125,14 @@ public class IndeedRepoPushService {
 
         if (!add.success()) {
 
-            appLogger.log("Unable to stage Indeed exports — nothing committed this run. " + preview(add.output()));
+            appLogger.log("Unable to stage job exports — nothing committed this run. " + preview(add.output()));
 
             return;
         }
 
         if (runGit(dir, "diff", "--cached", "--quiet").success()) {
 
-            appLogger.log("No Indeed export changes to commit.");
+            appLogger.log("No job export changes to commit.");
 
             return;
         }
@@ -140,17 +142,17 @@ public class IndeedRepoPushService {
         int fileCount = staged.success() ? (int) staged.output().lines().filter(line -> !line.isBlank()).count() : 0;
 
         GitResult commit = runGit(dir, "commit", "-m",
-                "indeed scrape export " + LocalDateTime.now().format(TIMESTAMP)
+                "scrape export " + LocalDateTime.now().format(TIMESTAMP)
                         + " (" + fileCount + " file(s) changed)");
 
         if (!commit.success()) {
 
-            appLogger.log("Indeed export commit failed — changes stay staged for the next run. " + preview(commit.output()));
+            appLogger.log("Job export commit failed — changes stay staged for the next run. " + preview(commit.output()));
 
             return;
         }
 
-        appLogger.log("Committed Indeed export changes: " + firstLine(commit.output()));
+        appLogger.log("Committed job export changes: " + firstLine(commit.output()));
     }
 
 
@@ -178,7 +180,7 @@ public class IndeedRepoPushService {
 
                 runGit(dir, "rebase", "--abort");
 
-                appLogger.log("Indeed repo pull --rebase failed — attempting push anyway. " + preview(pull.output()));
+                appLogger.log("Job export repo pull --rebase failed — attempting push anyway. " + preview(pull.output()));
             }
         }
 
@@ -186,11 +188,11 @@ public class IndeedRepoPushService {
 
         if (push.success()) {
 
-            appLogger.log("Indeed repo push completed: " + remote);
+            appLogger.log("Job export repo push completed: " + remote);
 
         } else {
 
-            appLogger.log("Indeed repo push failed — local commits will be retried on the next scrape run. "
+            appLogger.log("Job export repo push failed — local commits will be retried on the next scrape run. "
                     + preview(push.output()));
         }
     }
@@ -207,16 +209,31 @@ public class IndeedRepoPushService {
     // FILE HELPERS
     // ============================================================
 
+    /*
+     * Every *.jsonl in the clone, RECURSIVELY (Story 20): root-level Indeed
+     * per-user files plus the naukri/ subdir. .git is skipped; only *.jsonl
+     * names are returned, so every other file in the clone stays untracked.
+     */
     private List<String> jsonlFileNames(Path dir) throws IOException {
 
-        try (Stream<Path> entries = Files.list(dir)) {
+        try (Stream<Path> entries = Files.walk(dir)) {
 
-            return entries.filter(file -> !Files.isDirectory(file))
-                    .map(file -> file.getFileName().toString())
+            return entries
+                    .filter(Files::isRegularFile)
+                    .map(dir::relativize)
+                    .filter(JobExportRepoPushService::outsideGitDir)
+                    .map(Path::toString)
                     .filter(name -> name.endsWith(".jsonl"))
                     .sorted()
                     .toList();
         }
+    }
+
+    private static boolean outsideGitDir(Path relativePath) {
+
+        return relativePath.getNameCount() > 0
+                && !".".equals(relativePath.getName(0).toString())
+                && !".git".equals(relativePath.getName(0).toString());
     }
 
 
@@ -253,7 +270,7 @@ public class IndeedRepoPushService {
 
                 process.destroyForcibly();
 
-                appLogger.log("Indeed repo git command timed out and was killed: " + String.join(" ", args));
+                appLogger.log("Job export repo git command timed out and was killed: " + String.join(" ", args));
 
                 return new GitResult(-1, "timed out after " + timeoutSeconds + "s");
             }
@@ -313,6 +330,7 @@ public class IndeedRepoPushService {
     private record GitResult(int exitCode, String output) {
 
         boolean success() {
+
             return exitCode == 0;
         }
     }

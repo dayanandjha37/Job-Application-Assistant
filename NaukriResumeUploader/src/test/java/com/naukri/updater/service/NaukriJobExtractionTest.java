@@ -81,7 +81,8 @@ class NaukriJobExtractionTest {
         scrapeService = new NaukriScrapeService(
                 appLogger,
                 exportService,
-                new JobhuntUserService(appLogger));
+                new JobhuntUserService(appLogger),
+                new JobExportRepoPushService(appLogger));
     }
 
     private NaukriUserTarget target() {

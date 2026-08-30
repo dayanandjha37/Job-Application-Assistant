@@ -50,7 +50,7 @@ class IndeedServiceSweepTest {
                 appLogger,
                 new JobExportService(appLogger),
                 new JobhuntUserService(appLogger),
-                new IndeedRepoPushService(appLogger));
+                new JobExportRepoPushService(appLogger));
     }
 
     private static IndeedUserTarget target(List<String> searchUrls) {

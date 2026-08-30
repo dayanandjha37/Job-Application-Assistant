@@ -44,7 +44,7 @@ class IndeedServiceCooldownTest {
                 appLogger,
                 new JobExportService(appLogger),
                 new JobhuntUserService(appLogger),
-                new IndeedRepoPushService(appLogger));
+                new JobExportRepoPushService(appLogger));
     }
 
     @Test
